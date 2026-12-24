@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  classifyAccuracy,
   computeGroupSpreadMeters,
   downsamplePolyline,
   formatDuration,
@@ -8,6 +9,12 @@ import {
 } from "@/lib/routing";
 
 describe("Routing & navigation HUD helpers", () => {
+  it("classifies GPS accuracy cleanly for honest UI feedback", () => {
+    expect(classifyAccuracy(12)).toBe("high");
+    expect(classifyAccuracy(35)).toBe("high");
+    expect(classifyAccuracy(75)).toBe("medium");
+    expect(classifyAccuracy(221)).toBe("approximate");
+  });
   it("downsamples long polylines while preserving exact start and end", () => {
     const pts: Array<[number, number]> = Array.from({ length: 250 }, (_, i) => [
       13 + i * 0.001,

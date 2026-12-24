@@ -2,23 +2,35 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { Flag, Loader2, LocateFixed, MapPin, Navigation, Search, X } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Flag,
+  Loader2,
+  LocateFixed,
+  MapPin,
+  Navigation,
+  Search,
+  X,
+} from "lucide-react";
 import { RoutePoint, TripRoute } from "@/lib/types";
 import {
+  GeolocationFix,
   PlaceSuggestion,
   QUICK_ROUTE_PRESETS,
+  acquireBestPosition,
   fetchDrivingRoute,
   formatDuration,
   formatRouteDistance,
-  reverseGeocode,
+  reverseGeocodeDetailed,
   searchPlaces,
 } from "@/lib/routing";
 
 const RoutePreviewMap = dynamic(() => import("./RoutePreviewMapInner"), {
   ssr: false,
   loading: () => (
-    <div className="flex h-64 w-full items-center justify-center rounded-xl bg-slate-900 text-xs text-slate-400">
-      Loading route preview map…
+    <div className="flex h-64 w-full items-center justify-center rounded-xl bg-slate-200 text-xs text-slate-600">
+      Loading street map…
     </div>
   ),
 });
@@ -39,16 +51,29 @@ export function RouteLocationPicker({
   const [startPoint, setStartPoint] = useState<RoutePoint | null>(value?.start || null);
   const [endPoint, setEndPoint] = useState<RoutePoint | null>(value?.end || null);
 
+  const [startFullAddress, setStartFullAddress] = useState<string | null>(null);
+  const [endFullAddress, setEndFullAddress] = useState<string | null>(null);
+  const [gpsFix, setGpsFix] = useState<GeolocationFix | null>(null);
+  const [gpsProgress, setGpsProgress] = useState<number | null>(null);
+
   const [activeField, setActiveField] = useState<"start" | "end">("start");
   const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
   const [searching, setSearching] = useState(false);
+  const [searchMessage, setSearchMessage] = useState<string | null>(null);
   const [routing, setRouting] = useState(false);
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Sync driving route whenever both start and end are chosen.
-  // Immediately emit a valid fallback route synchronously so fast submits never drop Start/End!
+  // Proximity bias anchor: prefer Start pin, then last known GPS fix
+  const biasCoords = startPoint
+    ? { latitude: startPoint.latitude, longitude: startPoint.longitude }
+    : gpsFix
+    ? { latitude: gpsFix.latitude, longitude: gpsFix.longitude }
+    : null;
+
+  // Immediately emit Start/End synchronously so fast submits never drop the route,
+  // then upgrade seamlessly to the road-following OSRM driving polyline.
   useEffect(() => {
     if (!startPoint || !endPoint) {
       if (startPoint || endPoint) {
@@ -88,30 +113,50 @@ export function RouteLocationPicker({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startPoint?.latitude, startPoint?.longitude, startPoint?.name, endPoint?.latitude, endPoint?.longitude, endPoint?.name]);
+  }, [
+    startPoint?.latitude,
+    startPoint?.longitude,
+    startPoint?.name,
+    endPoint?.latitude,
+    endPoint?.longitude,
+    endPoint?.name,
+  ]);
 
   const handleSearch = (query: string, field: "start" | "end") => {
     setActiveField(field);
+    setSearchMessage(null);
     if (field === "start") {
       setStartQuery(query);
-      if (!query.trim()) setStartPoint(null);
+      if (!query.trim()) {
+        setStartPoint(null);
+        setStartFullAddress(null);
+        setGpsFix(null);
+      }
     } else {
       setEndQuery(query);
-      if (!query.trim()) setEndPoint(null);
+      if (!query.trim()) {
+        setEndPoint(null);
+        setEndFullAddress(null);
+      }
     }
 
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    if (query.trim().length < 3) {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
       setSuggestions([]);
+      setSearching(false);
       return;
     }
 
     debounceRef.current = setTimeout(async () => {
       setSearching(true);
-      const results = await searchPlaces(query);
+      const results = await searchPlaces(trimmed, biasCoords);
       setSuggestions(results);
+      if (results.length === 0) {
+        setSearchMessage("No exact match found. Try adding your city name or tap the map.");
+      }
       setSearching(false);
-    }, 380);
+    }, 320);
   };
 
   const selectSuggestion = (place: PlaceSuggestion) => {
@@ -123,57 +168,76 @@ export function RouteLocationPicker({
     if (activeField === "start") {
       setStartPoint(point);
       setStartQuery(place.name);
+      setStartFullAddress(place.displayName);
+      setGpsFix(null);
       if (!endPoint) setActiveField("end");
     } else {
       setEndPoint(point);
       setEndQuery(place.name);
+      setEndFullAddress(place.displayName);
     }
     setSuggestions([]);
+    setSearchMessage(null);
   };
 
-  const handleMapClick = async (lat: number, lng: number) => {
-    const placeName = await reverseGeocode(lat, lng);
-    const point: RoutePoint = { name: placeName, latitude: lat, longitude: lng };
-    if (activeField === "start") {
+  const applyCoordinatePoint = async (
+    type: "start" | "end",
+    lat: number,
+    lng: number,
+    isDrag = false
+  ) => {
+    const addr = await reverseGeocodeDetailed(lat, lng);
+    const point: RoutePoint = { name: addr.shortName, latitude: lat, longitude: lng };
+    if (type === "start") {
       setStartPoint(point);
-      setStartQuery(placeName);
-      setActiveField("end");
+      setStartQuery(addr.shortName);
+      setStartFullAddress(addr.fullAddress);
+      if (isDrag) setGpsFix(null); // Manually adjusted = exact user-chosen spot
+      if (!endPoint && !isDrag) setActiveField("end");
     } else {
       setEndPoint(point);
-      setEndQuery(placeName);
+      setEndQuery(addr.shortName);
+      setEndFullAddress(addr.fullAddress);
     }
+    setSuggestions([]);
+    setSearchMessage(null);
   };
 
-  const handleUseMyLocation = () => {
+  const handleUseMyLocation = async () => {
     setLocationError(null);
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setLocationError("Geolocation is not supported in this browser.");
-      return;
-    }
     setLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const name = await reverseGeocode(pos.coords.latitude, pos.coords.longitude);
-        const point: RoutePoint = {
-          name,
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
-        };
-        setStartPoint(point);
-        setStartQuery(name);
-        setActiveField("end");
-        setLocating(false);
-      },
-      (err) => {
-        setLocationError(
-          err.code === err.PERMISSION_DENIED
-            ? "Location permission denied. Search for your start city or tap the map instead."
-            : "Could not get your GPS location right now. Try searching or tapping the map."
-        );
-        setLocating(false);
-      },
-      { enableHighAccuracy: true, timeout: 10_000 }
-    );
+    setGpsProgress(null);
+    try {
+      const fix = await acquireBestPosition({
+        maxWaitMs: 6500,
+        targetAccuracyMeters: 25,
+        onProgress: (interim) => {
+          setGpsProgress(interim.accuracyMeters);
+        },
+      });
+      setGpsFix(fix);
+      const addr = await reverseGeocodeDetailed(fix.latitude, fix.longitude);
+      setStartPoint({
+        name: addr.shortName,
+        latitude: fix.latitude,
+        longitude: fix.longitude,
+      });
+      setStartQuery(addr.shortName);
+      setStartFullAddress(addr.fullAddress);
+      setActiveField("end");
+      setSuggestions([]);
+      setSearchMessage(null);
+    } catch (err) {
+      const geoErr = err as { code?: number };
+      setLocationError(
+        geoErr?.code === 1
+          ? "Location permission denied. Allow location in browser settings, search your city, or tap the map."
+          : "Could not get an accurate GPS fix right now. Search your area or drag the pin on the map."
+      );
+    } finally {
+      setLocating(false);
+      setGpsProgress(null);
+    }
   };
 
   const applyPreset = (preset: (typeof QUICK_ROUTE_PRESETS)[number]) => {
@@ -181,7 +245,11 @@ export function RouteLocationPicker({
     setEndPoint(preset.end);
     setStartQuery(preset.start.name);
     setEndQuery(preset.end.name);
+    setStartFullAddress(preset.start.name);
+    setEndFullAddress(preset.end.name);
+    setGpsFix(null);
     setSuggestions([]);
+    setSearchMessage(null);
     onChange({
       start: preset.start,
       end: preset.end,
@@ -194,6 +262,9 @@ export function RouteLocationPicker({
     });
   };
 
+  const startUnpinned = startQuery.trim().length > 0 && !startPoint;
+  const endUnpinned = endQuery.trim().length > 0 && !endPoint;
+
   return (
     <div className="space-y-3">
       {/* Start / End inputs styled like Google Maps directions */}
@@ -205,7 +276,7 @@ export function RouteLocationPicker({
             </div>
             <input
               type="text"
-              placeholder="Start location (search any place or tap map)"
+              placeholder="Start location (search area + city)"
               value={startQuery}
               onFocus={() => setActiveField("start")}
               onChange={(e) => handleSearch(e.target.value, "start")}
@@ -217,18 +288,56 @@ export function RouteLocationPicker({
             type="button"
             onClick={handleUseMyLocation}
             disabled={locating}
-            className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 disabled:opacity-55"
-            title="Use my current GPS location as Start"
+            className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 disabled:opacity-70"
+            title="Refines fresh GPS/Wi-Fi fixes for up to 6s for best accuracy"
             data-testid="use-current-location-btn"
           >
             {locating ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                {gpsProgress ? `Refining ±${gpsProgress}m…` : "Locating…"}
+              </>
             ) : (
-              <LocateFixed className="h-3.5 w-3.5" />
+              <>
+                <LocateFixed className="h-3.5 w-3.5" />
+                Use my location
+              </>
             )}
-            Use my location
           </button>
         </div>
+
+        {/* GPS accuracy & full verified address pill */}
+        {gpsFix && startPoint && (
+          <div
+            className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-[11px] ${
+              gpsFix.quality === "high"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                : "border-amber-200 bg-amber-50 text-amber-950"
+            }`}
+          >
+            {gpsFix.quality === "high" ? (
+              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+            ) : (
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+            )}
+            <div className="min-w-0">
+              <p className="font-semibold">
+                {gpsFix.quality === "high"
+                  ? `High accuracy (±${gpsFix.accuracyMeters} m)`
+                  : `Approximate location (±${gpsFix.accuracyMeters} m · laptop Wi-Fi/IP)`}
+              </p>
+              {startFullAddress && (
+                <p className="truncate text-[10px] opacity-85">{startFullAddress}</p>
+              )}
+              {gpsFix.quality !== "high" && (
+                <p className="mt-0.5 font-medium">
+                  If the green pin is slightly off, drag it on the map below onto your exact
+                  spot.
+                </p>
+              )}
+            </div>
+          </div>
+        )}
 
         {locationError && (
           <p className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-900">
@@ -236,6 +345,7 @@ export function RouteLocationPicker({
           </p>
         )}
 
+        {/* Destination input */}
         <div className="flex items-center gap-2.5">
           <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-rose-100 text-rose-700">
             <Flag className="h-3.5 w-3.5" />
@@ -243,14 +353,14 @@ export function RouteLocationPicker({
           <div className="relative flex-1">
             <input
               type="text"
-              placeholder="End / destination (search or tap map)"
+              placeholder="Destination (search area + city, e.g. Papakudi, Chennai)"
               value={endQuery}
               onFocus={() => setActiveField("end")}
               onChange={(e) => handleSearch(e.target.value, "end")}
               className="w-full min-h-10 rounded-xl border border-slate-300 bg-white pl-3 pr-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-violet-600 focus:outline-none focus:ring-2 focus:ring-violet-500/20"
               data-testid="route-end-input"
             />
-            {(startPoint || endPoint) && (
+            {(startPoint || endPoint || startQuery || endQuery) && (
               <button
                 type="button"
                 onClick={() => {
@@ -258,6 +368,11 @@ export function RouteLocationPicker({
                   setEndPoint(null);
                   setStartQuery("");
                   setEndQuery("");
+                  setStartFullAddress(null);
+                  setEndFullAddress(null);
+                  setGpsFix(null);
+                  setSuggestions([]);
+                  setSearchMessage(null);
                   onChange(null);
                 }}
                 className="absolute top-1/2 right-2 -translate-y-1/2 rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
@@ -269,32 +384,56 @@ export function RouteLocationPicker({
           </div>
         </div>
 
-        {/* Autocomplete dropdown */}
-        {(searching || suggestions.length > 0) && (
+        {(startUnpinned || endUnpinned) && suggestions.length === 0 && !searching && (
+          <p className="text-[11px] font-medium text-amber-800">
+            Pick a place from the search dropdown or tap/drag directly on the map below to pin{" "}
+            {startUnpinned ? "Start" : "Destination"}.
+          </p>
+        )}
+
+        {endFullAddress && endPoint && (
+          <p className="truncate px-1 text-[10px] text-slate-500">
+            Destination: {endFullAddress}
+          </p>
+        )}
+
+        {/* Autocomplete dropdown with distance-away labels */}
+        {(searching || suggestions.length > 0 || searchMessage) && (
           <div className="rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
             {searching ? (
               <div className="flex items-center gap-2 px-3 py-2 text-xs text-slate-500">
                 <Search className="h-3.5 w-3.5 animate-pulse" />
-                Searching places…
+                Searching places near you…
               </div>
-            ) : (
+            ) : suggestions.length > 0 ? (
               <ul className="divide-y divide-slate-100">
                 {suggestions.map((s) => (
                   <li key={s.id}>
                     <button
                       type="button"
                       onClick={() => selectSuggestion(s)}
-                      className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-violet-50"
+                      className="flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-violet-50"
                     >
-                      <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-violet-600" />
-                      <div className="min-w-0">
-                        <p className="truncate font-semibold text-slate-900">{s.name}</p>
-                        <p className="truncate text-[11px] text-slate-500">{s.displayName}</p>
+                      <div className="flex min-w-0 items-start gap-2">
+                        <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-violet-600" />
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-slate-900">{s.name}</p>
+                          <p className="truncate text-[11px] text-slate-500">
+                            {s.displayName}
+                          </p>
+                        </div>
                       </div>
+                      {typeof s.distanceMeters === "number" && (
+                        <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 tabular-nums">
+                          {formatRouteDistance(s.distanceMeters)}
+                        </span>
+                      )}
                     </button>
                   </li>
                 ))}
               </ul>
+            ) : (
+              <p className="px-3 py-2 text-xs text-slate-500">{searchMessage}</p>
             )}
           </div>
         )}
@@ -316,14 +455,15 @@ export function RouteLocationPicker({
         </div>
       </div>
 
-      {/* Interactive route preview map */}
+      {/* Crisp daylight interactive street map (tap to place OR drag pins to fine-tune!) */}
       <div className="overflow-hidden rounded-2xl border border-slate-300 shadow-sm">
-        <div className="flex items-center justify-between bg-slate-900 px-3 py-2 text-[11px] text-slate-300">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900 px-3 py-2 text-[11px] text-slate-300">
           <span>
             Tap map to drop{" "}
             <strong className={activeField === "start" ? "text-emerald-400" : "text-rose-400"}>
-              {activeField === "start" ? "Start pin" : "Destination pin"}
-            </strong>
+              {activeField === "start" ? "Start" : "Destination"}
+            </strong>{" "}
+            · drag pins to adjust exact spot
           </span>
           {routing ? (
             <span className="inline-flex items-center gap-1 text-violet-300">
@@ -336,12 +476,14 @@ export function RouteLocationPicker({
             </span>
           ) : null}
         </div>
-        <div className={compact ? "h-52" : "h-64"}>
+        <div className={compact ? "h-56" : "h-72"}>
           <RoutePreviewMap
             start={startPoint}
             end={endPoint}
+            startAccuracyMeters={gpsFix?.accuracyMeters ?? null}
             polyline={value?.polyline || []}
-            onMapClick={handleMapClick}
+            onMapClick={(lat, lng) => void applyCoordinatePoint(activeField, lat, lng, false)}
+            onDragPoint={(type, lat, lng) => void applyCoordinatePoint(type, lat, lng, true)}
           />
         </div>
       </div>
