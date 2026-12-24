@@ -1,4 +1,5 @@
 export type TripStatus = "active" | "ended";
+export type RideStatus = "idle" | "started" | "paused" | "finished";
 export type MemberRole = "organiser" | "rider";
 export type MembershipStatus = "active" | "left";
 
@@ -12,6 +13,21 @@ export type LocationStatus =
   | "stale"
   | "unavailable"
   | "not_sharing";
+
+export interface RoutePoint {
+  name: string;
+  latitude: number;
+  longitude: number;
+}
+
+export interface TripRoute {
+  start: RoutePoint | null;
+  end: RoutePoint | null;
+  distanceMeters: number | null;
+  durationSeconds: number | null;
+  /** Compact downsampled [[lat, lng], ...] road polyline for map rendering. */
+  polyline: Array<[number, number]>;
+}
 
 export interface UserProfile {
   uid: string;
@@ -27,6 +43,12 @@ export interface Trip {
   name: string;
   createdBy: string;
   status: TripStatus;
+  rideStatus: RideStatus;
+  rideStartedAt: number | null;
+  elapsedAccumulatedMs: number;
+  rideUpdatedAt: number | null;
+  rideUpdatedBy: string | null;
+  route: TripRoute | null;
   maxMembers: number;
   memberCount: number;
   createdAt: number;
@@ -39,6 +61,9 @@ export interface UserTripSummary {
   name: string;
   role: MemberRole;
   status: TripStatus;
+  rideStatus?: RideStatus;
+  startName?: string | null;
+  endName?: string | null;
   joinedAt: number;
   expiresAt: number;
 }
@@ -77,12 +102,20 @@ export interface TripEvent {
     | "member_left"
     | "sharing_started"
     | "sharing_stopped"
+    | "route_updated"
+    | "ride_started"
+    | "ride_paused"
+    | "ride_resumed"
+    | "stop_requested"
     | "trip_ended";
   actorUid: string;
   createdAt: number;
   metadata?: {
     tripName?: string;
     actorName?: string;
+    message?: string;
+    startName?: string;
+    endName?: string;
   };
 }
 
@@ -91,6 +124,10 @@ export interface TripPreview {
   name: string;
   organiserName: string;
   status: "active" | "ended" | "expired";
+  rideStatus?: RideStatus;
+  startName?: string | null;
+  endName?: string | null;
+  routeDistanceMeters?: number | null;
   memberCount: number;
   maxMembers: number;
   isFull: boolean;
@@ -130,20 +167,12 @@ export const AVATAR_COLORS = [
 
 /** Default freshness thresholds (tunable after real-world pilot per Blueprint p. 6). */
 export const LOCATION_THRESHOLDS = {
-  /** Minimum interval between browser location writes (ms). Do NOT send every second by default. */
   MIN_PUBLISH_INTERVAL_MS: 8_000,
-  /** Minimum movement threshold (meters) before sending an update before heartbeat window. */
   MIN_MOVEMENT_METERS: 15,
-  /** Maximum heartbeat gap while stationary (ms). */
   STATIONARY_HEARTBEAT_MS: 20_000,
-  /** Age <= 30s is considered live/current. */
   STALE_AFTER_MS: 30_000,
-  /** Age > 180s (3 min) is marked unavailable. */
   UNAVAILABLE_AFTER_MS: 180_000,
-  /** Speed <= 1.2 m/s (~4.3 km/h) marks a fresh rider as stopped. */
   STOPPED_SPEED_MPS: 1.2,
-  /** Reject implausible jumps faster than ~65 m/s (~234 km/h) as GPS drift spikes. */
   MAX_PLAUSIBLE_SPEED_MPS: 65,
-  /** Poor accuracy threshold warning (meters). */
   POOR_ACCURACY_METERS: 100,
 } as const;

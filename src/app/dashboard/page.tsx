@@ -168,6 +168,17 @@ export default function DashboardPage() {
                         <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
                           Active
                         </span>
+                        {trip.rideStatus === "started" && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-bold text-violet-800">
+                            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-violet-600" />
+                            Ride live
+                          </span>
+                        )}
+                        {trip.rideStatus === "paused" && (
+                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                            Paused
+                          </span>
+                        )}
                         {trip.role === "organiser" && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
                             <Shield className="h-3 w-3" />
@@ -175,6 +186,11 @@ export default function DashboardPage() {
                           </span>
                         )}
                       </div>
+                      {trip.startName && trip.endName && (
+                        <p className="mt-0.5 truncate text-xs font-medium text-violet-700">
+                          {trip.startName} → {trip.endName}
+                        </p>
+                      )}
                       <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-500 tabular-nums">
                         <Clock className="h-3.5 w-3.5" />
                         Joined {formatRelativeTime(trip.joinedAt)} · Expires{" "}

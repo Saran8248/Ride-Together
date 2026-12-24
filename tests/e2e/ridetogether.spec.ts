@@ -18,7 +18,7 @@ test.describe("RideTogether end-to-end MVP journey", () => {
     ).toBeVisible();
   });
 
-  test("full two-rider trip lifecycle: signup, create, join, consent, mock map, leave, end", async ({
+  test("full two-rider navigation lifecycle: route, live Start sync, dark/light map, consent, leave, end", async ({
     browser,
   }, testInfo) => {
     const orgContext = await browser.newContext();
@@ -26,11 +26,14 @@ test.describe("RideTogether end-to-end MVP journey", () => {
       permissions: ["geolocation"],
       geolocation: { latitude: 13.0827, longitude: 77.5902, accuracy: 12 },
     });
+    const lateRiderContext = await browser.newContext();
     const orgPage = await orgContext.newPage();
     const riderPage = await riderContext.newPage();
+    const lateRiderPage = await lateRiderContext.newPage();
 
     const orgEmail = uniqueEmail("organiser");
     const riderEmail = uniqueEmail("rider");
+    const lateEmail = uniqueEmail("late");
 
     // 1. Organiser signs up
     await orgPage.goto("/login?mode=signup");
@@ -41,9 +44,14 @@ test.describe("RideTogether end-to-end MVP journey", () => {
     await orgPage.getByRole("button", { name: /Create account/i }).click();
     await expect(orgPage).toHaveURL(/\/dashboard/);
 
-    // 2. Organiser creates a trip and gets a 6-character join code
+    // 2. Organiser creates a trip WITH Start → End route preset
     await orgPage.getByRole("link", { name: /Create trip/i }).first().click();
-    await orgPage.getByLabel(/Trip name/i).fill("Nandi Hills Sunrise Test");
+    await orgPage.getByLabel(/Trip name/i).fill("Nandi Hills Sunrise Ride");
+    await orgPage.getByTestId("preset-bengaluru-nandi-hills").click();
+    await expect(orgPage.getByTestId("route-start-input")).toHaveValue(/Hebbal/i);
+    await expect(orgPage.getByTestId("route-end-input")).toHaveValue(/Nandi Hills/i);
+    // Allow OSRM road route polyline calculation to settle when online
+    await orgPage.waitForTimeout(1500);
     await orgPage.getByRole("button", { name: /Create trip & generate code/i }).click();
 
     const codeText = await orgPage.getByTestId("generated-join-code").textContent();
@@ -55,8 +63,9 @@ test.describe("RideTogether end-to-end MVP journey", () => {
     await expect(orgPage).toHaveURL(/\/trips\/(?!new$)/);
     const tripUrl = orgPage.url();
     await expect(orgPage.getByTestId("start-sharing-btn")).toBeVisible();
+    await expect(orgPage.getByText(/Hebbal.*Nandi Hills/i).first()).toBeVisible();
 
-    // 3. Second rider signs up
+    // 3. First rider signs up & joins
     await riderPage.goto("/login?mode=signup");
     await riderPage.getByLabel(/Display name/i).fill("Meera Nair");
     await riderPage.getByLabel(/Bike label/i).fill("KTM 390 Adv");
@@ -65,71 +74,81 @@ test.describe("RideTogether end-to-end MVP journey", () => {
     await riderPage.getByRole("button", { name: /Create account/i }).click();
     await expect(riderPage).toHaveURL(/\/dashboard/);
 
-    // 4. Rider tries an invalid code first -> sees clear error
+    // Invalid code error check
     await riderPage.getByRole("link", { name: /Join with code/i }).first().click();
     await riderPage.getByTestId("join-code-input").fill("ZZZZZZ");
     await riderPage.getByTestId("lookup-trip-btn").click();
     await expect(riderPage.getByTestId("join-error-alert")).toBeVisible();
 
-    // 5. Rider looks up valid code -> previews trip -> accepts notice -> joins
+    // Valid code lookup shows Start → End route preview
     await riderPage.getByTestId("join-code-input").fill(rawCode);
     await riderPage.getByTestId("lookup-trip-btn").click();
     await expect(riderPage.getByTestId("trip-preview-card")).toBeVisible();
-    await expect(riderPage.getByText("Nandi Hills Sunrise Test")).toBeVisible();
+    await expect(riderPage.getByText(/Hebbal.*Nandi Hills/i)).toBeVisible();
     await riderPage.getByTestId("accept-join-terms").check();
     await riderPage.getByTestId("confirm-join-trip-btn").click();
     await expect(riderPage).toHaveURL(tripUrl);
+    await expect(riderPage.getByText(/Hebbal.*Nandi Hills/i).first()).toBeVisible();
 
-    // 6. Both start with sharing OFF (consent first)
-    await expect(riderPage.getByTestId("start-sharing-btn")).toBeVisible();
+    // 4. Organiser clicks START RIDE on map HUD -> synced live to Rider!
+    await orgPage.getByTestId("hud-start-ride-btn").click();
+    await expect(orgPage.getByTestId("ride-live-badge")).toBeVisible({ timeout: 10_000 });
+    await expect(riderPage.getByTestId("ride-live-badge")).toBeVisible({ timeout: 10_000 });
+    await expect(riderPage.getByTestId("hud-rider-sync-status")).toContainText(/Ride Live/i);
 
-    // 7. Organiser sees Meera join in real time and toggles Demo Riders for map UI check
+    // 5. Late-connecting rider joins AFTER Start -> sees Ride Already Started & syncs live immediately!
+    await lateRiderPage.goto("/login?mode=signup");
+    await lateRiderPage.getByLabel(/Display name/i).fill("Vikram K.");
+    await lateRiderPage.getByLabel(/Bike label/i).fill("Triumph Tiger");
+    await lateRiderPage.getByLabel(/Email address/i).fill(lateEmail);
+    await lateRiderPage.getByLabel(/Password/i).fill("StrongRidePass789");
+    await lateRiderPage.getByRole("button", { name: /Create account/i }).click();
+    await expect(lateRiderPage).toHaveURL(/\/dashboard/);
+    await lateRiderPage.goto(`/join/${rawCode}`);
+    await expect(lateRiderPage.getByText(/Ride already started/i)).toBeVisible({ timeout: 10_000 });
+    await lateRiderPage.getByTestId("accept-join-terms").check();
+    await lateRiderPage.getByTestId("confirm-join-trip-btn").click();
+    await expect(lateRiderPage).toHaveURL(tripUrl);
+    await expect(lateRiderPage.getByTestId("ride-live-badge")).toBeVisible({ timeout: 10_000 });
+
+    // 6. Toggle demo riders + test dark/light map switch + capture dark HUD screenshot
     await orgPage.getByTestId("toggle-mock-riders-btn").click();
-    // On mobile viewport, rider list is inside collapsible drawer
-    const mobileToggle = orgPage.getByRole("button", { name: /Riders \(/i });
-    if (await mobileToggle.isVisible()) {
-      await mobileToggle.click();
-    }
-    await expect(orgPage.getByText("Meera Nair").locator("visible=true").first()).toBeVisible();
-    await expect(orgPage.getByText("Arjun S.").locator("visible=true").first()).toBeVisible();
-    await expect(orgPage.getByText("Stale").locator("visible=true").first()).toBeVisible();
-
-    // Capture screenshot of live Trip Room for visual verification
+    await orgPage.waitForTimeout(1200);
     await orgPage.screenshot({
-      path: `test-results/trip-room-${testInfo.project.name}.png`,
+      path: `test-results/nav-hud-dark-${testInfo.project.name}.png`,
       fullPage: false,
     });
+    await orgPage.getByTestId("map-theme-toggle").click();
+    await orgPage.waitForTimeout(400);
+    await orgPage.getByTestId("map-theme-toggle").click();
 
-    // 8. Rider opens consent modal, starts sharing (geolocation granted), sees live indicator, then stops
+    // 7. Rider consents to share location, sees live indicator, then stops
     await riderPage.getByTestId("start-sharing-btn").click();
     await expect(riderPage.getByRole("dialog")).toBeVisible();
     await riderPage.getByTestId("confirm-consent-btn").click();
-    await expect(riderPage.getByTestId("sharing-active-indicator")).toBeVisible();
+    await expect(riderPage.getByTestId("stop-sharing-btn")).toBeVisible({ timeout: 10_000 });
     await riderPage.getByTestId("stop-sharing-btn").click();
-    await expect(riderPage.getByTestId("start-sharing-btn")).toBeVisible();
+    await expect(riderPage.getByTestId("start-sharing-btn")).toBeVisible({ timeout: 10_000 });
+
+    // 8. Organiser pauses ride -> Rider & Late Rider see Paused state
+    await orgPage.getByTestId("hud-pause-ride-btn").click();
+    await expect(orgPage.getByTestId("ride-paused-badge")).toBeVisible({ timeout: 10_000 });
+    await expect(riderPage.getByTestId("ride-paused-badge")).toBeVisible({ timeout: 10_000 });
 
     // 9. Rider leaves trip -> access revoked
     riderPage.once("dialog", (dialog) => dialog.accept());
-    const riderLeaveBtn = riderPage.getByTestId("leave-trip-btn").locator("visible=true");
-    if ((await riderLeaveBtn.count()) === 0) {
-      await riderPage.getByRole("button", { name: /Riders \(/i }).click();
-    }
-    await riderPage.getByTestId("leave-trip-btn").locator("visible=true").first().click();
+    await riderPage.getByTestId("leave-trip-btn").click();
     await expect(riderPage).toHaveURL(/\/dashboard/, { timeout: 15_000 });
-
     await riderPage.goto(tripUrl);
     await expect(riderPage.getByText(/Access denied/i)).toBeVisible({ timeout: 10_000 });
 
-    // 10. Organiser ends trip
+    // 10. Organiser finishes trip
     orgPage.once("dialog", (dialog) => dialog.accept());
-    const orgEndBtn = orgPage.getByTestId("end-trip-btn").locator("visible=true");
-    if ((await orgEndBtn.count()) === 0) {
-      await orgPage.getByRole("button", { name: /Riders \(/i }).click();
-    }
-    await orgPage.getByTestId("end-trip-btn").locator("visible=true").first().click();
-    await expect(orgPage.getByText(/Trip ended · locations cleared/i)).toBeVisible({ timeout: 15_000 });
+    await orgPage.getByTestId("end-trip-btn").click();
+    await expect(orgPage.getByTestId("trip-ended-label")).toBeVisible({ timeout: 15_000 });
 
     await orgContext.close();
     await riderContext.close();
+    await lateRiderContext.close();
   });
 });

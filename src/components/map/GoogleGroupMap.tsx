@@ -6,6 +6,15 @@ import { getInitials, getStatusMeta } from "@/lib/validation";
 
 const GOOGLE_MAPS_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || "";
 
+const DARK_MAP_STYLE: google.maps.MapTypeStyle[] = [
+  { elementType: "geometry", stylers: [{ color: "#12151e" }] },
+  { elementType: "labels.text.stroke", stylers: [{ color: "#12151e" }] },
+  { elementType: "labels.text.fill", stylers: [{ color: "#8a94a6" }] },
+  { featureType: "road", elementType: "geometry", stylers: [{ color: "#232836" }] },
+  { featureType: "road.highway", elementType: "geometry", stylers: [{ color: "#32384c" }] },
+  { featureType: "water", elementType: "geometry", stylers: [{ color: "#0b1220" }] },
+];
+
 let googleMapsLoaderPromise: Promise<void> | null = null;
 
 function loadGoogleMapsScript(apiKey: string): Promise<void> {
@@ -28,6 +37,8 @@ function loadGoogleMapsScript(apiKey: string): Promise<void> {
 
 export default function GoogleGroupMap({
   riders,
+  route,
+  theme = "dark",
   selectedUid,
   onSelectRider,
   focusTrigger,
@@ -35,6 +46,7 @@ export default function GoogleGroupMap({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<google.maps.Map | null>(null);
   const markersRef = useRef<Map<string, google.maps.Marker>>(new Map());
+  const routePolylineRef = useRef<google.maps.Polyline | null>(null);
   const infoWindowRef = useRef<google.maps.InfoWindow | null>(null);
   const didFitRef = useRef(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -47,6 +59,7 @@ export default function GoogleGroupMap({
         mapRef.current = new google.maps.Map(containerRef.current, {
           center: { lat: 13.22, lng: 77.63 },
           zoom: 11,
+          styles: theme === "dark" ? DARK_MAP_STYLE : [],
           mapTypeControl: false,
           streetViewControl: false,
           fullscreenControl: false,
@@ -62,8 +75,30 @@ export default function GoogleGroupMap({
       active = false;
       markersMap.forEach((m) => m.setMap(null));
       markersMap.clear();
+      routePolylineRef.current?.setMap(null);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    mapRef.current?.setOptions({ styles: theme === "dark" ? DARK_MAP_STYLE : [] });
+  }, [theme]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !window.google?.maps) return;
+    routePolylineRef.current?.setMap(null);
+    if (!route?.polyline?.length) return;
+
+    routePolylineRef.current = new google.maps.Polyline({
+      path: route.polyline.map(([lat, lng]) => ({ lat, lng })),
+      geodesic: true,
+      strokeColor: theme === "dark" ? "#C4B5FD" : "#7C3AED",
+      strokeOpacity: 0.95,
+      strokeWeight: 6,
+      map,
+    });
+  }, [route, theme]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -87,25 +122,35 @@ export default function GoogleGroupMap({
       const existing = markersRef.current.get(uid);
 
       const icon: google.maps.Symbol = {
-        path: google.maps.SymbolPath.CIRCLE,
-        fillColor: rider.member.avatarColor,
-        fillOpacity: rider.effectiveStatus === "unavailable" ? 0.5 : rider.effectiveStatus === "stale" ? 0.78 : 1,
-        strokeColor: isSelected ? "#0F172A" : meta.markerColor,
+        path: rider.isCurrentUser
+          ? google.maps.SymbolPath.FORWARD_CLOSED_ARROW
+          : google.maps.SymbolPath.CIRCLE,
+        fillColor: rider.isCurrentUser ? "#7C3AED" : rider.member.avatarColor,
+        fillOpacity:
+          rider.effectiveStatus === "unavailable"
+            ? 0.5
+            : rider.effectiveStatus === "stale"
+            ? 0.8
+            : 1,
+        strokeColor: isSelected ? "#FFFFFF" : meta.markerColor,
         strokeWeight: isSelected ? 4 : 3,
-        scale: isSelected ? 18 : 15,
+        scale: rider.isCurrentUser ? 8 : isSelected ? 18 : 15,
+        rotation: rider.isCurrentUser ? rider.location.headingDegrees || 0 : 0,
       };
 
-      const label: google.maps.MarkerLabel = {
-        text: getInitials(rider.member.displayName),
-        color: "#FFFFFF",
-        fontSize: "11px",
-        fontWeight: "700",
-      };
+      const label: google.maps.MarkerLabel | undefined = rider.isCurrentUser
+        ? undefined
+        : {
+            text: getInitials(rider.member.displayName),
+            color: "#FFFFFF",
+            fontSize: "11px",
+            fontWeight: "700",
+          };
 
       if (existing) {
         existing.setPosition(pos);
         existing.setIcon(icon);
-        existing.setLabel(label);
+        if (label) existing.setLabel(label);
       } else {
         const marker = new google.maps.Marker({
           position: pos,
@@ -117,7 +162,7 @@ export default function GoogleGroupMap({
         marker.addListener("click", () => {
           onSelectRider(uid);
           infoWindowRef.current?.setContent(
-            `<div style="font-family:Inter,sans-serif;font-size:13px;"><strong>${rider.member.displayName}</strong><br/>${rider.member.bikeLabel ? `${rider.member.bikeLabel}<br/>` : ""}${meta.label} · ${rider.formattedUpdated}</div>`
+            `<div style="font-family:Inter,sans-serif;font-size:13px;color:#0f172a;"><strong>${rider.member.displayName}</strong><br/>${rider.member.bikeLabel ? `${rider.member.bikeLabel}<br/>` : ""}${meta.label} · ${rider.formattedUpdated}</div>`
           );
           infoWindowRef.current?.open({ map, anchor: marker });
         });
@@ -164,12 +209,20 @@ export default function GoogleGroupMap({
         count++;
       }
     }
-    if (count > 0) map.fitBounds(bounds, 56);
-  }, [focusTrigger, selectedUid, riders]);
+    if (route?.start) {
+      bounds.extend({ lat: route.start.latitude, lng: route.start.longitude });
+      count++;
+    }
+    if (route?.end) {
+      bounds.extend({ lat: route.end.latitude, lng: route.end.longitude });
+      count++;
+    }
+    if (count > 0) map.fitBounds(bounds, 64);
+  }, [focusTrigger, selectedUid, riders, route]);
 
   if (loadError) {
     return (
-      <div className="flex h-full w-full items-center justify-center bg-slate-100 p-6 text-center text-sm text-slate-600">
+      <div className="flex h-full w-full items-center justify-center bg-slate-900 p-6 text-center text-sm text-slate-300">
         {loadError}
       </div>
     );

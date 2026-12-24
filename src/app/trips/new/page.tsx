@@ -3,14 +3,16 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, Check, Copy, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Copy, Route, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/lib/auth/context";
 import { SiteHeader } from "@/components/layout/SiteHeader";
+import { RouteLocationPicker } from "@/components/map/RouteLocationPicker";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { callCreateTrip } from "@/lib/firebase/trips";
-import { CreateTripResult } from "@/lib/types";
+import { formatDuration, formatRouteDistance } from "@/lib/routing";
+import { CreateTripResult, TripRoute } from "@/lib/types";
 import { createTripSchema, formatFirebaseError, formatJoinCode } from "@/lib/validation";
 
 export default function CreateTripPage() {
@@ -20,6 +22,7 @@ export default function CreateTripPage() {
   const [name, setName] = useState("");
   const [durationHours, setDurationHours] = useState(24);
   const [maxMembers, setMaxMembers] = useState(12);
+  const [route, setRoute] = useState<TripRoute | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [created, setCreated] = useState<CreateTripResult | null>(null);
@@ -52,6 +55,7 @@ export default function CreateTripPage() {
         name: parsed.data.name,
         expiresAt,
         maxMembers: parsed.data.maxMembers,
+        route: route && (route.start || route.end) ? route : null,
       });
       setCreated(result);
     } catch (err) {
@@ -71,7 +75,7 @@ export default function CreateTripPage() {
       setCopied(type);
       setTimeout(() => setCopied(null), 2000);
     } catch {
-      // Fallback ignored cleanly
+      // ignore
     }
   };
 
@@ -89,7 +93,7 @@ export default function CreateTripPage() {
   return (
     <div className="flex min-h-screen flex-col bg-slate-50">
       <SiteHeader />
-      <main className="mx-auto w-full max-w-lg flex-1 px-4 py-8 sm:py-12">
+      <main className="mx-auto w-full max-w-2xl flex-1 px-4 py-8 sm:py-10">
         <Link
           href="/dashboard"
           className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900"
@@ -100,13 +104,15 @@ export default function CreateTripPage() {
 
         {!created ? (
           <Card className="mt-4 p-6">
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">Create a trip</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+              Create a group ride
+            </h1>
             <p className="mt-1.5 text-sm text-slate-600">
-              Your trip starts with location sharing turned off. Riders join with a random
-              6-character code and opt in individually.
+              Name your ride, set Start &amp; End locations like Google Maps (optional — you
+              can also update them inside the trip room), and share the generated join code.
             </p>
 
-            <form onSubmit={handleCreate} className="mt-6 space-y-5" noValidate>
+            <form onSubmit={handleCreate} className="mt-6 space-y-6" noValidate>
               <Input
                 label="Trip name"
                 name="name"
@@ -115,6 +121,17 @@ export default function CreateTripPage() {
                 onChange={(e) => setName(e.target.value)}
                 required
               />
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-800">
+                    <Route className="h-4 w-4 text-violet-600" />
+                    Route — Start &amp; End location
+                  </label>
+                  <span className="text-xs text-slate-500">Optional</span>
+                </div>
+                <RouteLocationPicker value={route} onChange={setRoute} />
+              </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
@@ -177,6 +194,20 @@ export default function CreateTripPage() {
               <strong className="text-slate-900">{created.name}</strong>.
             </p>
 
+            {route?.start && route?.end && (
+              <div className="mx-auto mt-4 max-w-md rounded-xl border border-violet-200 bg-violet-50 px-4 py-2.5 text-xs font-medium text-violet-950">
+                <p className="truncate">
+                  <strong>{route.start.name}</strong> → <strong>{route.end.name}</strong>
+                </p>
+                {route.distanceMeters && (
+                  <p className="mt-0.5 text-violet-700 tabular-nums">
+                    {formatRouteDistance(route.distanceMeters)} · ~
+                    {formatDuration(route.durationSeconds)} approx.
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="mt-6 rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50 p-5">
               <p className="text-xs font-semibold uppercase tracking-wider text-amber-800">
                 Join code (shown once — save or share now)
@@ -236,7 +267,7 @@ export default function CreateTripPage() {
                 className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-6 text-base font-semibold text-white hover:bg-slate-800"
                 data-testid="open-created-trip-btn"
               >
-                Open trip room
+                Open live ride map
                 <ArrowRight className="h-4 w-4" />
               </Link>
             </div>

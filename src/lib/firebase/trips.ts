@@ -12,11 +12,13 @@ import {
 import { getFirebaseServices } from "./client";
 import {
   CreateTripResult,
+  RideStatus,
   RiderLocation,
   Trip,
   TripEvent,
   TripMember,
   TripPreview,
+  TripRoute,
   UserProfile,
   UserTripSummary,
 } from "@/lib/types";
@@ -26,10 +28,52 @@ export async function callCreateTrip(input: {
   name: string;
   expiresAt?: number | null;
   maxMembers?: number;
+  route?: TripRoute | null;
 }): Promise<CreateTripResult> {
   const { functions } = getFirebaseServices();
   const fn = httpsCallable<typeof input, CreateTripResult>(functions, "createTrip");
   const res = await fn(input);
+  return res.data;
+}
+
+export async function callSetTripRoute(
+  tripId: string,
+  route: TripRoute
+): Promise<{ updated: boolean; route: TripRoute }> {
+  const { functions } = getFirebaseServices();
+  const fn = httpsCallable<
+    { tripId: string; route: TripRoute },
+    { updated: boolean; route: TripRoute }
+  >(functions, "setTripRoute");
+  const res = await fn({ tripId, route });
+  return res.data;
+}
+
+export async function callUpdateRideStatus(
+  tripId: string,
+  action: "start" | "pause" | "resume"
+): Promise<{
+  rideStatus: RideStatus;
+  rideStartedAt: number | null;
+  elapsedAccumulatedMs: number;
+}> {
+  const { functions } = getFirebaseServices();
+  const fn = httpsCallable<
+    { tripId: string; action: "start" | "pause" | "resume" },
+    {
+      rideStatus: RideStatus;
+      rideStartedAt: number | null;
+      elapsedAccumulatedMs: number;
+    }
+  >(functions, "updateRideStatus");
+  const res = await fn({ tripId, action });
+  return res.data;
+}
+
+export async function callSendStopRequest(tripId: string): Promise<{ sent: boolean }> {
+  const { functions } = getFirebaseServices();
+  const fn = httpsCallable<{ tripId: string }, { sent: boolean }>(functions, "sendStopRequest");
+  const res = await fn({ tripId });
   return res.data;
 }
 
@@ -163,12 +207,27 @@ export function subscribeTripRoom(
         handlers.onTrip(null);
         return;
       }
-      const val = snap.val() as Omit<Trip, "tripId">;
+      const val = snap.val() as Partial<Omit<Trip, "tripId">> & {
+        name: string;
+        createdBy: string;
+        status: Trip["status"];
+        maxMembers: number;
+        memberCount: number;
+        createdAt: number;
+        expiresAt: number;
+      };
       handlers.onTrip({
         tripId,
         name: val.name,
         createdBy: val.createdBy,
         status: val.status,
+        rideStatus: val.rideStatus || (val.status === "ended" ? "finished" : "idle"),
+        rideStartedAt: val.rideStartedAt ?? null,
+        elapsedAccumulatedMs:
+          typeof val.elapsedAccumulatedMs === "number" ? val.elapsedAccumulatedMs : 0,
+        rideUpdatedAt: val.rideUpdatedAt ?? null,
+        rideUpdatedBy: val.rideUpdatedBy ?? null,
+        route: val.route ?? null,
         maxMembers: val.maxMembers,
         memberCount: val.memberCount,
         createdAt: val.createdAt,
@@ -241,7 +300,7 @@ export function subscribeTripRoom(
       handlers.onEvents(list);
     },
     () => {
-      // Events are supplementary; don't crash trip view on permission hiccup
+      // supplementary
     }
   );
 
@@ -253,10 +312,6 @@ export function subscribeTripRoom(
   };
 }
 
-/**
- * Toggle consent flag for current rider inside an active trip.
- * When turning OFF, immediately remove the rider's live location node.
- */
 export async function setMySharingEnabled(
   tripId: string,
   uid: string,

@@ -171,6 +171,17 @@ export function JoinTripView({ initialCode = "" }: { initialCode?: string }) {
                   <p className="text-sm text-slate-600">
                     Organised by <strong className="text-slate-900">{preview.organiserName}</strong>
                   </p>
+                  {preview.startName && preview.endName && (
+                    <p className="mt-1 text-xs font-semibold text-violet-700">
+                      {preview.startName} → {preview.endName}
+                    </p>
+                  )}
+                  {preview.rideStatus === "started" && (
+                    <span className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-violet-100 px-2.5 py-0.5 text-[11px] font-bold text-violet-800">
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-violet-600" />
+                      Ride already started — join to sync live
+                    </span>
+                  )}
                 </div>
                 <span
                   className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
