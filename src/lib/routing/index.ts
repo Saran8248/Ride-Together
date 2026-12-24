@@ -11,7 +11,6 @@ export interface PlaceSuggestion {
 
 /**
  * Downsample a polyline array to at most `maxPoints` while always keeping start & end.
- * Keeps Firebase Realtime Database payloads fast and compact.
  */
 export function downsamplePolyline(
   points: Array<[number, number]>,
@@ -27,20 +26,77 @@ export function downsamplePolyline(
   return result;
 }
 
-/** Search places via OpenStreetMap Nominatim (no API key required). */
+/**
+ * Search places like Google Maps autocomplete:
+ * 1. Uses Google Places Autocomplete when Google Maps JS API + Places library are loaded.
+ * 2. Otherwise uses Komoot Photon (fast, fuzzy, typo-tolerant, no API key required).
+ * 3. Falls back cleanly to OpenStreetMap Nominatim if Photon is unreachable.
+ */
 export async function searchPlaces(query: string): Promise<PlaceSuggestion[]> {
   const trimmed = query.trim();
-  if (trimmed.length < 3) return [];
+  if (trimmed.length < 2) return [];
 
+  // 1. Try Google Places Autocomplete if loaded with a valid key
+  if (typeof window !== "undefined" && window.google?.maps?.places) {
+    try {
+      const googleResults = await searchPlacesGoogle(trimmed);
+      if (googleResults.length > 0) return googleResults;
+    } catch {
+      // fall through to Photon
+    }
+  }
+
+  // 2. Komoot Photon (fast fuzzy geocoder, handles Indian & global addresses well)
+  try {
+    const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(trimmed)}&limit=6&lang=en`;
+    const res = await fetch(url, { headers: { Accept: "application/json" } });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        features?: Array<{
+          geometry?: { coordinates?: [number, number] };
+          properties?: {
+            osm_id?: number;
+            name?: string;
+            city?: string;
+            state?: string;
+            country?: string;
+            street?: string;
+            district?: string;
+          };
+        }>;
+      };
+      const results: PlaceSuggestion[] = [];
+      for (const f of data.features || []) {
+        const coords = f.geometry?.coordinates;
+        if (!coords || coords.length < 2) continue;
+        const [lng, lat] = coords;
+        const p = f.properties || {};
+        const primary = p.name || p.street || p.district || p.city || "";
+        if (!primary || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+        const details = [p.district, p.city, p.state, p.country]
+          .filter((v): v is string => Boolean(v && v !== primary))
+          .filter((v, idx, arr) => arr.indexOf(v) === idx)
+          .join(", ");
+        results.push({
+          id: `photon-${p.osm_id || results.length}-${lat.toFixed(4)}`,
+          name: primary,
+          displayName: details ? `${primary}, ${details}` : primary,
+          latitude: lat,
+          longitude: lng,
+        });
+      }
+      if (results.length > 0) return results;
+    }
+  } catch {
+    // fall through to Nominatim
+  }
+
+  // 3. Fallback: OpenStreetMap Nominatim
   try {
     const url = `https://nominatim.openstreetmap.org/search?format=json&limit=5&addressdetails=1&q=${encodeURIComponent(
       trimmed
     )}`;
-    const res = await fetch(url, {
-      headers: {
-        Accept: "application/json",
-      },
-    });
+    const res = await fetch(url, { headers: { Accept: "application/json" } });
     if (!res.ok) return [];
     const data = (await res.json()) as Array<{
       place_id: number;
@@ -51,7 +107,7 @@ export async function searchPlaces(query: string): Promise<PlaceSuggestion[]> {
     }>;
     return data
       .map((item) => ({
-        id: String(item.place_id),
+        id: `nom-${item.place_id}`,
         name: item.name?.trim() || item.display_name.split(",")[0].trim(),
         displayName: item.display_name,
         latitude: Number(item.lat),
@@ -63,8 +119,63 @@ export async function searchPlaces(query: string): Promise<PlaceSuggestion[]> {
   }
 }
 
-/** Reverse geocode coordinates to a readable place name via Nominatim. */
+async function searchPlacesGoogle(query: string): Promise<PlaceSuggestion[]> {
+  const service = new google.maps.places.AutocompleteService();
+  const predictions = await new Promise<google.maps.places.AutocompletePrediction[]>(
+    (resolve, reject) => {
+      service.getPlacePredictions({ input: query }, (results, status) => {
+        if (status === google.maps.places.PlacesServiceStatus.OK && results) {
+          resolve(results.slice(0, 5));
+        } else {
+          reject(new Error(status));
+        }
+      });
+    }
+  );
+
+  const geocoder = new google.maps.Geocoder();
+  const out: PlaceSuggestion[] = [];
+  for (const pred of predictions) {
+    try {
+      const geo = await geocoder.geocode({ placeId: pred.place_id });
+      const loc = geo.results?.[0]?.geometry?.location;
+      if (!loc) continue;
+      out.push({
+        id: pred.place_id,
+        name: pred.structured_formatting?.main_text || pred.description.split(",")[0],
+        displayName: pred.description,
+        latitude: loc.lat(),
+        longitude: loc.lng(),
+      });
+    } catch {
+      // skip individual prediction error
+    }
+  }
+  return out;
+}
+
+/** Reverse geocode coordinates to a readable place name via Photon with Nominatim fallback. */
 export async function reverseGeocode(lat: number, lng: number): Promise<string> {
+  try {
+    const url = `https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}&lang=en`;
+    const res = await fetch(url, { headers: { Accept: "application/json" } });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        features?: Array<{
+          properties?: { name?: string; street?: string; city?: string; district?: string };
+        }>;
+      };
+      const p = data.features?.[0]?.properties;
+      const label = [p?.name || p?.street || p?.district, p?.city]
+        .filter((v): v is string => Boolean(v))
+        .filter((v, i, arr) => arr.indexOf(v) === i)
+        .join(", ");
+      if (label) return label;
+    }
+  } catch {
+    // fallback below
+  }
+
   try {
     const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=14`;
     const res = await fetch(url, { headers: { Accept: "application/json" } });
@@ -95,7 +206,7 @@ export async function fetchDrivingRoute(
     start,
     end,
     distanceMeters: Math.round(fallbackDist),
-    durationSeconds: Math.round(fallbackDist / 13.9), // ~50 km/h rough fallback
+    durationSeconds: Math.round(fallbackDist / 13.9),
     polyline: [
       [start.latitude, start.longitude],
       [end.latitude, end.longitude],
@@ -134,7 +245,6 @@ export async function fetchDrivingRoute(
   }
 }
 
-/** Format HH:MM:SS elapsed timer from milliseconds. */
 export function formatElapsedTimer(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
   const hrs = Math.floor(totalSec / 3600);
@@ -143,7 +253,6 @@ export function formatElapsedTimer(ms: number): string {
   return [hrs, mins, secs].map((v) => String(v).padStart(2, "0")).join(":");
 }
 
-/** Format route distance in km (e.g. "61.4 km" or "840 m"). */
 export function formatRouteDistance(meters: number | null | undefined): string {
   if (meters === null || meters === undefined || !Number.isFinite(meters) || meters < 0) {
     return "—";
@@ -152,7 +261,6 @@ export function formatRouteDistance(meters: number | null | undefined): string {
   return `${(meters / 1000).toFixed(meters >= 100_000 ? 1 : 2)} km`;
 }
 
-/** Format duration nicely (e.g. "1h 24m"). */
 export function formatDuration(seconds: number | null | undefined): string {
   if (!seconds || !Number.isFinite(seconds) || seconds <= 0) return "—";
   const mins = Math.round(seconds / 60);
@@ -162,10 +270,6 @@ export function formatDuration(seconds: number | null | undefined): string {
   return rem > 0 ? `${hrs}h ${rem}m` : `${hrs}h`;
 }
 
-/**
- * Compute max spread distance (meters) between any two riders currently sharing a coordinate.
- * Shown in the bottom HUD card ("SPREAD") like the reference motorcycle navigation screen.
- */
 export function computeGroupSpreadMeters(
   coords: Array<{ latitude: number; longitude: number }>
 ): number | null {
@@ -185,7 +289,6 @@ export function computeGroupSpreadMeters(
   return maxDist;
 }
 
-/** Preset route suggestions (helpful instant quick-picks without network geocoding). */
 export const QUICK_ROUTE_PRESETS: Array<{ label: string; start: RoutePoint; end: RoutePoint }> = [
   {
     label: "Bengaluru → Nandi Hills",

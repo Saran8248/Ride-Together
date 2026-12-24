@@ -9,7 +9,6 @@ import {
   Check,
   Crosshair,
   Flag,
-  FlaskConical,
   LogOut,
   MapPin,
   MapPinOff,
@@ -42,7 +41,6 @@ import {
   setMySharingEnabled,
   subscribeTripRoom,
 } from "@/lib/firebase/trips";
-import { buildMockRiders } from "@/lib/mock/demoRiders";
 import {
   computeGroupSpreadMeters,
   formatElapsedTimer,
@@ -86,8 +84,6 @@ export default function TripRoomPage() {
   const [geoNotice, setGeoNotice] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
-  const [simulateMockRiders, setSimulateMockRiders] = useState(false);
-  const [mockTick, setMockTick] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [isOnline, setIsOnline] = useState(true);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -124,13 +120,6 @@ export default function TripRoomPage() {
       window.removeEventListener("offline", update);
     };
   }, []);
-
-  // Optional mock rider simulation
-  useEffect(() => {
-    if (!simulateMockRiders) return;
-    const id = setInterval(() => setMockTick((t) => t + 1), 4_000);
-    return () => clearInterval(id);
-  }, [simulateMockRiders]);
 
   // Redirect unauthenticated users
   useEffect(() => {
@@ -414,8 +403,9 @@ export default function TripRoomPage() {
     }
   };
 
+  // ONLY show real team members who actually joined this trip room
   const riderViewModels = useMemo<RiderViewModel[]>(() => {
-    const realList: RiderViewModel[] = members.map((member) => {
+    return members.map((member) => {
       const location = locations[member.uid] || null;
       const effectiveStatus = computeEffectiveStatus(member, location, nowMs);
       const ageMs = location?.serverReceivedAt
@@ -430,28 +420,7 @@ export default function TripRoomPage() {
         isCurrentUser: member.uid === user?.uid,
       };
     });
-
-    if (!simulateMockRiders) return realList;
-
-    const mockList: RiderViewModel[] = buildMockRiders(mockTick, nowMs).map(
-      ({ member, location }) => {
-        const effectiveStatus = computeEffectiveStatus(member, location, nowMs);
-        const ageMs = location?.serverReceivedAt
-          ? Math.max(0, nowMs - location.serverReceivedAt)
-          : null;
-        return {
-          member,
-          location,
-          effectiveStatus,
-          ageMs,
-          formattedUpdated: formatRelativeTime(location?.serverReceivedAt, nowMs),
-          isCurrentUser: false,
-        };
-      }
-    );
-
-    return [...realList, ...mockList];
-  }, [members, locations, nowMs, user?.uid, simulateMockRiders, mockTick]);
+  }, [members, locations, nowMs, user?.uid]);
 
   const sharingCount = riderViewModels.filter((r) => r.member.sharingEnabled).length;
   const spreadMeters = useMemo(
@@ -716,22 +685,6 @@ export default function TripRoomPage() {
             >
               <Crosshair className="h-5 w-5" />
             </button>
-
-            {/* Toggle Demo Riders */}
-            <button
-              type="button"
-              onClick={() => setSimulateMockRiders((v) => !v)}
-              className={`inline-flex h-11 w-11 items-center justify-center rounded-xl border shadow-lg backdrop-blur-md transition-colors ${
-                simulateMockRiders
-                  ? "border-amber-400 bg-amber-500/25 text-amber-300"
-                  : floatingIconClass
-              }`}
-              title={simulateMockRiders ? "Turn off simulated riders" : "Show simulated test riders"}
-              aria-label="Toggle demo riders"
-              data-testid="toggle-mock-riders-btn"
-            >
-              <FlaskConical className="h-5 w-5" />
-            </button>
           </div>
         </div>
 
@@ -791,9 +744,9 @@ export default function TripRoomPage() {
                 <MapPin className="h-5 w-5 text-violet-400" />
                 <p className="text-xs font-bold">No route or live GPS yet</p>
                 <p className={`text-[11px] ${isDark ? "text-slate-400" : "text-slate-600"}`}>
-                  Tap the <strong>Route</strong> icon to set Start → End, tap{" "}
-                  <strong>Share</strong> to opt in, or tap the <strong>Flask</strong> icon for
-                  simulated riders.
+                  Tap the <strong>Route</strong> icon to set Start → End, or tap{" "}
+                  <strong>Share</strong> to show your live marker. Teammates appear once they
+                  join with your code.
                 </p>
               </div>
             </div>
@@ -1025,14 +978,13 @@ export default function TripRoomPage() {
       </div>
 
       {/* Desktop Right Side Panel */}
-      <aside className="hidden w-96 shrink-0 flex-col border-l border-slate-200 bg-white text-slate-900 lg:flex">
+      <aside className="hidden w-80 shrink-0 flex-col overflow-x-hidden overflow-y-auto border-l border-slate-200 bg-white text-slate-900 lg:flex xl:w-96">
         <RiderPanelContent
           riderViewModels={riderViewModels}
           sharingCount={sharingCount}
           selectedUid={selectedUid}
           onSelectRider={handleSelectRider}
           events={events}
-          simulateMockRiders={simulateMockRiders}
           trip={trip}
         />
       </aside>
@@ -1070,7 +1022,6 @@ export default function TripRoomPage() {
                   setRidersOpen(false);
                 }}
                 events={events}
-                simulateMockRiders={simulateMockRiders}
                 trip={trip}
               />
             </div>
@@ -1131,7 +1082,6 @@ function RiderPanelContent({
   selectedUid,
   onSelectRider,
   events,
-  simulateMockRiders,
   trip,
 }: {
   riderViewModels: RiderViewModel[];
@@ -1139,24 +1089,23 @@ function RiderPanelContent({
   selectedUid: string | null;
   onSelectRider: (uid: string) => void;
   events: TripEvent[];
-  simulateMockRiders: boolean;
   trip: Trip;
 }) {
   return (
-    <div className="space-y-5 p-4">
-      <div className="flex items-center justify-between">
+    <div className="min-w-0 space-y-5 p-4">
+      <div className="flex items-center justify-between gap-2">
         <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-          Group riders ({riderViewModels.length})
+          Joined riders ({riderViewModels.length})
         </h2>
-        <span className="text-xs font-semibold text-emerald-700">
-          {sharingCount} opted in
+        <span className="shrink-0 text-xs font-semibold text-emerald-700">
+          {sharingCount} sharing
         </span>
       </div>
 
       {trip.route?.start && trip.route?.end && (
         <div className="rounded-xl border border-violet-200 bg-violet-50 p-3 text-xs text-violet-950">
           <p className="font-bold text-violet-800">Planned route</p>
-          <p className="mt-1">
+          <p className="mt-1 break-words">
             {trip.route.start.name} → {trip.route.end.name}
           </p>
           {trip.route.distanceMeters && (
@@ -1167,10 +1116,10 @@ function RiderPanelContent({
         </div>
       )}
 
-      {simulateMockRiders && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-          Showing simulated test riders along NH44 (Bengaluru → Nandi Hills) for map UI
-          testing.
+      {riderViewModels.length === 1 && (
+        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3 text-xs text-slate-600">
+          No teammates have joined yet. Share your trip invite code so riders appear on the map
+          once they join and opt in.
         </div>
       )}
 

@@ -8,9 +8,15 @@ import { distanceMeters, getInitials, getStatusMeta } from "@/lib/validation";
 const DEFAULT_CENTER: [number, number] = [13.22, 77.63];
 const DEFAULT_ZOOM = 11;
 
-const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-const TILE_ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors';
+/**
+ * Reliable, zero-API-key road tiles:
+ * Primary: Esri ArcGIS World Street Map (Google Maps–like road clarity, fast global CDN).
+ * Dark mode applies a crisp CSS filter strictly on the tile pane (never on routes/pins!).
+ */
+const PRIMARY_TILE_URL =
+  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}";
+const PRIMARY_ATTRIBUTION =
+  'Tiles &copy; Esri &mdash; Source: Esri, TomTom, Garmin, OpenStreetMap contributors';
 
 function bearingDegrees(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const toRad = (d: number) => (d * Math.PI) / 180;
@@ -33,35 +39,44 @@ export default function LeafletGroupMap({
 }: GroupMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const tileLayerRef = useRef<L.TileLayer | null>(null);
   const routeLayerRef = useRef<L.LayerGroup | null>(null);
   const markersRef = useRef<Map<string, { marker: L.Marker; circle: L.Circle | null }>>(
     new Map()
   );
   const didFitInitialRef = useRef(false);
 
-  // Initialize Leaflet map once
+  // Initialize Leaflet map once + ResizeObserver so tiles never go blank on layout changes
   useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
+    const el = containerRef.current;
+    if (!el || mapRef.current) return;
 
-    const map = L.map(containerRef.current, {
+    const map = L.map(el, {
       center: DEFAULT_CENTER,
       zoom: DEFAULT_ZOOM,
       zoomControl: false,
       attributionControl: true,
     });
 
-    const tile = L.tileLayer(TILE_URL, {
-      attribution: TILE_ATTRIBUTION,
+    L.tileLayer(PRIMARY_TILE_URL, {
+      attribution: PRIMARY_ATTRIBUTION,
       maxZoom: 19,
+      crossOrigin: true,
     }).addTo(map);
-    tileLayerRef.current = tile;
 
     routeLayerRef.current = L.layerGroup().addTo(map);
     const markersMap = markersRef.current;
     mapRef.current = map;
 
+    // Force crisp tile layout immediately and whenever container resizes
+    const invalidate = () => map.invalidateSize({ animate: false });
+    const timer = setTimeout(invalidate, 150);
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(invalidate) : null;
+    resizeObserver?.observe(el);
+
     return () => {
+      clearTimeout(timer);
+      resizeObserver?.disconnect();
       markersMap.forEach(({ marker, circle }) => {
         marker.remove();
         circle?.remove();
@@ -70,13 +85,10 @@ export default function LeafletGroupMap({
       routeLayerRef.current?.clearLayers();
       map.remove();
       mapRef.current = null;
-      tileLayerRef.current = null;
       routeLayerRef.current = null;
       didFitInitialRef.current = false;
     };
   }, []);
-
-  // Dark / light theme switches instantly via CSS filter on tile pane (zero re-fetch!)
 
   // Render glowing violet route polyline, directional chevrons, Start & End pins
   useEffect(() => {
@@ -98,49 +110,49 @@ export default function LeafletGroupMap({
         : [];
 
     if (latLngs.length >= 2) {
-      // Soft outer violet glow
       L.polyline(latLngs, {
         color: "#8B5CF6",
         weight: 16,
-        opacity: theme === "dark" ? 0.34 : 0.24,
+        opacity: theme === "dark" ? 0.36 : 0.25,
         lineCap: "round",
         lineJoin: "round",
       }).addTo(group);
 
-      // Vivid navigation core
       L.polyline(latLngs, {
-        color: theme === "dark" ? "#C4B5FD" : "#7C3AED",
+        color: theme === "dark" ? "#C4B5FD" : "#6D28D9",
         weight: 7,
         opacity: 0.96,
         lineCap: "round",
         lineJoin: "round",
       }).addTo(group);
 
-      // Directional chevron arrows along route
       const chevronCount = Math.min(10, Math.max(2, Math.floor(latLngs.length / 4)));
       const step = Math.max(1, Math.floor((latLngs.length - 1) / (chevronCount + 1)));
       for (let i = step; i < latLngs.length - 1; i += step) {
         const p1 = latLngs[i];
         const p2 = latLngs[Math.min(latLngs.length - 1, i + 1)];
         const angle = bearingDegrees(p1[0], p1[1], p2[0], p2[1]);
-        const chevronIcon = L.divIcon({
-          className: "rt-nav-marker",
-          html: `<div class="rt-route-chevron" style="transform:rotate(${Math.round(angle)}deg)">▲</div>`,
-          iconSize: [14, 14],
-          iconAnchor: [7, 7],
-        });
-        L.marker(p1, { icon: chevronIcon, interactive: false }).addTo(group);
+        L.marker(p1, {
+          icon: L.divIcon({
+            className: "rt-nav-marker",
+            html: `<div class="rt-route-chevron" style="transform:rotate(${Math.round(angle)}deg)">▲</div>`,
+            iconSize: [14, 14],
+            iconAnchor: [7, 7],
+          }),
+          interactive: false,
+        }).addTo(group);
       }
     }
 
     if (route.start) {
-      const startIcon = L.divIcon({
-        className: "rt-nav-marker",
-        html: `<div class="rt-route-pin rt-route-pin--start" title="Start"><span style="width:8px;height:8px;border-radius:9999px;background:#fff;"></span></div>`,
-        iconSize: [26, 26],
-        iconAnchor: [13, 13],
-      });
-      L.marker([route.start.latitude, route.start.longitude], { icon: startIcon })
+      L.marker([route.start.latitude, route.start.longitude], {
+        icon: L.divIcon({
+          className: "rt-nav-marker",
+          html: `<div class="rt-route-pin rt-route-pin--start" title="Start"><span style="width:8px;height:8px;border-radius:9999px;background:#fff;"></span></div>`,
+          iconSize: [26, 26],
+          iconAnchor: [13, 13],
+        }),
+      })
         .bindPopup(
           `<div style="font-family:Inter,sans-serif;font-size:12px;"><strong>START</strong><br/>${escapeHtml(route.start.name)}</div>`
         )
@@ -148,13 +160,14 @@ export default function LeafletGroupMap({
     }
 
     if (route.end) {
-      const endIcon = L.divIcon({
-        className: "rt-nav-marker",
-        html: `<div class="rt-route-pin rt-route-pin--end" title="Destination"><span style="color:#fff;font-size:12px;font-weight:900;">★</span></div>`,
-        iconSize: [26, 26],
-        iconAnchor: [13, 13],
-      });
-      L.marker([route.end.latitude, route.end.longitude], { icon: endIcon })
+      L.marker([route.end.latitude, route.end.longitude], {
+        icon: L.divIcon({
+          className: "rt-nav-marker",
+          html: `<div class="rt-route-pin rt-route-pin--end" title="Destination"><span style="color:#fff;font-size:12px;font-weight:900;">★</span></div>`,
+          iconSize: [26, 26],
+          iconAnchor: [13, 13],
+        }),
+      })
         .bindPopup(
           `<div style="font-family:Inter,sans-serif;font-size:12px;"><strong>DESTINATION</strong><br/>${escapeHtml(route.end.name)}</div>`
         )
@@ -171,7 +184,7 @@ export default function LeafletGroupMap({
     }
   }, [route, theme]);
 
-  // Sync rider markers + proximity clustering badges (+1, +2)
+  // Sync real joined rider markers + proximity clustering (+1, +2)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -182,7 +195,6 @@ export default function LeafletGroupMap({
     const activeUids = new Set<string>();
     const boundsPoints: L.LatLngExpression[] = [];
 
-    // Compute nearby overlap count for each rider
     const nearbyCounts = new Map<string, number>();
     for (const r of visibleRiders) {
       let extra = 0;
@@ -214,8 +226,10 @@ export default function LeafletGroupMap({
 
       let icon: L.DivIcon;
       if (rider.isCurrentUser) {
-        // Purple directional navigation puck matching reference screenshot
-        const rot = headingDegrees !== null && Number.isFinite(headingDegrees) ? Math.round(headingDegrees) : 0;
+        const rot =
+          headingDegrees !== null && Number.isFinite(headingDegrees)
+            ? Math.round(headingDegrees)
+            : 0;
         icon = L.divIcon({
           className: "rt-nav-marker",
           html: `
@@ -239,17 +253,15 @@ export default function LeafletGroupMap({
             : "";
 
         const borderColor = isLive ? "#10B981" : meta.markerColor;
-        const iconHtml = `
-          <div class="rt-rider-pin ${isSelected ? "rt-rider-pin--selected" : ""} ${stateClass}" style="background-color: ${rider.member.avatarColor}; border-color: ${borderColor};">
-            ${isLive ? '<span class="rt-pulse-ring"></span>' : ""}
-            <span>${getInitials(rider.member.displayName)}</span>
-            ${extraCount > 0 ? `<span class="rt-cluster-badge">+${extraCount}</span>` : ""}
-          </div>
-        `;
-
         icon = L.divIcon({
           className: "rt-rider-marker",
-          html: iconHtml,
+          html: `
+            <div class="rt-rider-pin ${isSelected ? "rt-rider-pin--selected" : ""} ${stateClass}" style="background-color: ${rider.member.avatarColor}; border-color: ${borderColor};">
+              ${isLive ? '<span class="rt-pulse-ring"></span>' : ""}
+              <span>${getInitials(rider.member.displayName)}</span>
+              ${extraCount > 0 ? `<span class="rt-cluster-badge">+${extraCount}</span>` : ""}
+            </div>
+          `,
           iconSize: [44, 44],
           iconAnchor: [22, 22],
           popupAnchor: [0, -24],
@@ -270,9 +282,6 @@ export default function LeafletGroupMap({
         `<span style="font-weight:600;color:${textMain};">${escapeHtml(meta.label)}</span>`,
         `</div>`,
         `<div style="font-size:11px;color:${textMuted};margin-top:3px;">Updated ${escapeHtml(rider.formattedUpdated)} · ±${Math.round(accuracyMeters)}m approx.</div>`,
-        rider.location!.isSimulated
-          ? `<div style="font-size:10px;font-weight:700;color:#f59e0b;margin-top:4px;text-transform:uppercase;">Simulated test coordinate</div>`
-          : "",
         `</div>`,
       ].join("");
 
@@ -281,7 +290,9 @@ export default function LeafletGroupMap({
         existing.marker.setLatLng(latLng);
         existing.marker.setIcon(icon);
         existing.marker.setPopupContent(popupLines);
-        existing.marker.setZIndexOffset(rider.isCurrentUser ? 1200 : isSelected ? 1000 : isLive ? 250 : 100);
+        existing.marker.setZIndexOffset(
+          rider.isCurrentUser ? 1200 : isSelected ? 1000 : isLive ? 250 : 100
+        );
 
         if (accuracyMeters > 0) {
           if (existing.circle) {
@@ -337,7 +348,11 @@ export default function LeafletGroupMap({
       if (boundsPoints.length === 1) {
         map.setView(boundsPoints[0], 14);
       } else {
-        map.fitBounds(L.latLngBounds(boundsPoints), { padding: [70, 90], maxZoom: 13 });
+        map.fitBounds(L.latLngBounds(boundsPoints), {
+          paddingTopLeft: [60, 128],
+          paddingBottomRight: [40, 195],
+          maxZoom: 13,
+        });
       }
       didFitInitialRef.current = true;
     }
@@ -351,7 +366,7 @@ export default function LeafletGroupMap({
     if (selectedUid) {
       const target = riders.find((r) => r.member.uid === selectedUid && r.location);
       if (target?.location) {
-        map.flyTo([target.location.latitude, target.location.longitude], 14, {
+        map.flyTo([target.location.latitude, target.location.longitude], 15, {
           duration: 0.5,
         });
         markersRef.current.get(selectedUid)?.marker.openPopup();
@@ -382,7 +397,7 @@ export default function LeafletGroupMap({
   return (
     <div
       ref={containerRef}
-      className={`h-full w-full ${theme === "dark" ? "rt-map-dark bg-slate-950" : "bg-slate-200"}`}
+      className={`h-full w-full ${theme === "dark" ? "rt-map-dark bg-[#12161f]" : "bg-slate-200"}`}
       aria-label="Live group motorcycle ride map"
       data-testid="group-map-canvas"
     />

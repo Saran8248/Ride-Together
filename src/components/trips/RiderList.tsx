@@ -67,19 +67,19 @@ export function RiderList({ riders, selectedUid, onSelectRider }: RiderListProps
                   }
                 />
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex items-start justify-between gap-2 min-w-0">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1">
                         <span className="truncate text-sm font-semibold text-slate-900">
                           {rider.member.displayName}
                         </span>
                         {rider.isCurrentUser && (
-                          <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                          <span className="shrink-0 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
                             You
                           </span>
                         )}
                         {rider.member.role === "organiser" && (
-                          <span className="inline-flex items-center gap-0.5 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
+                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
                             <Shield className="h-2.5 w-2.5" />
                             Organiser
                           </span>
@@ -91,7 +91,9 @@ export function RiderList({ riders, selectedUid, onSelectRider }: RiderListProps
                         </p>
                       )}
                     </div>
-                    <StatusBadge status={rider.effectiveStatus} compact />
+                    <div className="shrink-0">
+                      <StatusBadge status={rider.effectiveStatus} compact />
+                    </div>
                   </div>
 
                   <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 tabular-nums">

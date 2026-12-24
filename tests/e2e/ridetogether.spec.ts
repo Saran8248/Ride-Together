@@ -65,6 +65,10 @@ test.describe("RideTogether end-to-end MVP journey", () => {
     await expect(orgPage.getByTestId("start-sharing-btn")).toBeVisible();
     await expect(orgPage.getByText(/Hebbal.*Nandi Hills/i).first()).toBeVisible();
 
+    // Before anyone else joins, ONLY the organiser appears (no fake/demo riders!)
+    await expect(orgPage.getByTestId("hud-riders-btn")).toContainText("0/1");
+    await expect(orgPage.getByTestId("toggle-mock-riders-btn")).toHaveCount(0);
+
     // 3. First rider signs up & joins
     await riderPage.goto("/login?mode=signup");
     await riderPage.getByLabel(/Display name/i).fill("Meera Nair");
@@ -111,22 +115,24 @@ test.describe("RideTogether end-to-end MVP journey", () => {
     await expect(lateRiderPage).toHaveURL(tripUrl);
     await expect(lateRiderPage.getByTestId("ride-live-badge")).toBeVisible({ timeout: 10_000 });
 
-    // 6. Toggle demo riders + test dark/light map switch + capture dark HUD screenshot
-    await orgPage.getByTestId("toggle-mock-riders-btn").click();
-    await orgPage.waitForTimeout(1200);
-    await orgPage.screenshot({
-      path: `test-results/nav-hud-dark-${testInfo.project.name}.png`,
-      fullPage: false,
-    });
-    await orgPage.getByTestId("map-theme-toggle").click();
-    await orgPage.waitForTimeout(400);
-    await orgPage.getByTestId("map-theme-toggle").click();
-
-    // 7. Rider consents to share location, sees live indicator, then stops
+    // 6. Rider consents to share real GPS location -> appears live on organiser map with rounded avatar pin!
     await riderPage.getByTestId("start-sharing-btn").click();
     await expect(riderPage.getByRole("dialog")).toBeVisible();
     await riderPage.getByTestId("confirm-consent-btn").click();
     await expect(riderPage.getByTestId("stop-sharing-btn")).toBeVisible({ timeout: 10_000 });
+    await expect(orgPage.getByTestId("hud-riders-btn")).toContainText("1/3", { timeout: 10_000 });
+
+    // Capture crisp Esri road-tile dark navigation HUD screenshot with real joined rider on route
+    await orgPage.waitForTimeout(1800);
+    await orgPage.screenshot({
+      path: `test-results/real-riders-hud-${testInfo.project.name}.png`,
+      fullPage: false,
+    });
+
+    // Test light/dark toggle and stop sharing
+    await orgPage.getByTestId("map-theme-toggle").click();
+    await orgPage.waitForTimeout(300);
+    await orgPage.getByTestId("map-theme-toggle").click();
     await riderPage.getByTestId("stop-sharing-btn").click();
     await expect(riderPage.getByTestId("start-sharing-btn")).toBeVisible({ timeout: 10_000 });
 

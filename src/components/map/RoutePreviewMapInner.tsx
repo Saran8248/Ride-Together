@@ -11,6 +11,9 @@ interface RoutePreviewMapInnerProps {
   onMapClick: (lat: number, lng: number) => void;
 }
 
+const PREVIEW_TILE_URL =
+  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}";
+
 export default function RoutePreviewMapInner({
   start,
   end,
@@ -21,18 +24,23 @@ export default function RoutePreviewMapInner({
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
   const clickCbRef = useRef(onMapClick);
-  clickCbRef.current = onMapClick;
 
   useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
-    const map = L.map(containerRef.current, {
+    clickCbRef.current = onMapClick;
+  }, [onMapClick]);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || mapRef.current) return;
+    const map = L.map(el, {
       center: [13.18, 77.63],
       zoom: 10,
       zoomControl: true,
     });
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: "&copy; OpenStreetMap contributors",
+    L.tileLayer(PREVIEW_TILE_URL, {
+      attribution: "Tiles &copy; Esri &mdash; OSM contributors",
       maxZoom: 19,
+      crossOrigin: true,
     }).addTo(map);
     layerRef.current = L.layerGroup().addTo(map);
     map.on("click", (e) => {
@@ -40,7 +48,10 @@ export default function RoutePreviewMapInner({
     });
     mapRef.current = map;
 
+    const timer = setTimeout(() => map.invalidateSize({ animate: false }), 150);
+
     return () => {
+      clearTimeout(timer);
       layerRef.current?.clearLayers();
       map.remove();
       mapRef.current = null;
@@ -109,5 +120,5 @@ export default function RoutePreviewMapInner({
     }
   }, [start, end, polyline]);
 
-  return <div ref={containerRef} className="rt-map-dark h-full w-full bg-slate-950" />;
+  return <div ref={containerRef} className="rt-map-dark h-full w-full bg-[#12161f]" />;
 }
