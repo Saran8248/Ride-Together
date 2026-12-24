@@ -1,0 +1,91 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@layer base {
+  :root {
+    --rt-ink: #0f172a;
+    --rt-surface: #ffffff;
+    --rt-canvas: #f6f7f9;
+    --rt-border: #e2e8f0;
+    --rt-amber: #d97706;
+    --rt-emerald: #059669;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--rt-canvas);
+    color: var(--rt-ink);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+/* Custom Leaflet rider marker styling */
+.rt-rider-marker {
+  background: transparent;
+  border: none;
+}
+
+.rt-rider-pin {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  font-weight: 700;
+  font-size: 13px;
+  color: #ffffff;
+  border: 3px solid #ffffff;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.28);
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.rt-rider-pin--selected {
+  transform: scale(1.16);
+  box-shadow: 0 0 0 4px rgba(15, 23, 42, 0.18), 0 8px 20px rgba(15, 23, 42, 0.32);
+}
+
+.rt-rider-pin--stale {
+  opacity: 0.78;
+  border-style: dashed;
+}
+
+.rt-rider-pin--unavailable {
+  opacity: 0.56;
+  filter: grayscale(0.45);
+}
+
+.rt-pulse-ring {
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  border: 2px solid #10b981;
+  animation: rt-pulse 2.2s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+  pointer-events: none;
+}
+
+@keyframes rt-pulse {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(1.38);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.38);
+    opacity: 0;
+  }
+}
+
+.leaflet-container {
+  font-family: inherit;
+  background-color: #e2e8f0;
+  z-index: 1;
+}

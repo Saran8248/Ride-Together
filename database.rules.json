@@ -1,0 +1,93 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['displayName', 'createdAt'])",
+        "displayName": {
+          ".validate": "newData.isString() && newData.val().length >= 2 && newData.val().length <= 50"
+        },
+        "bikeLabel": {
+          ".validate": "newData.val() === null || (newData.isString() && newData.val().length <= 40)"
+        },
+        "avatarColor": {
+          ".validate": "newData.val() === null || (newData.isString() && newData.val().length >= 4 && newData.val().length <= 16)"
+        },
+        "createdAt": {
+          ".validate": "newData.isNumber() && (!data.exists() || newData.val() === data.val())"
+        },
+        "updatedAt": {
+          ".validate": "newData.isNumber() && newData.val() <= now + 60000"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "userTrips": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false
+      }
+    },
+    "trips": {
+      "$tripId": {
+        ".read": "auth != null && root.child('tripMembers').child($tripId).child(auth.uid).child('membershipStatus').val() === 'active'",
+        ".write": false
+      }
+    },
+    "tripMembers": {
+      "$tripId": {
+        ".read": "auth != null && root.child('tripMembers').child($tripId).child(auth.uid).child('membershipStatus').val() === 'active'",
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid && data.exists() && data.child('membershipStatus').val() === 'active' && root.child('trips').child($tripId).child('status').val() === 'active' && newData.exists() && newData.child('membershipStatus').val() === 'active' && newData.child('role').val() === data.child('role').val() && newData.child('joinedAt').val() === data.child('joinedAt').val() && newData.child('displayName').val() === data.child('displayName').val() && newData.child('bikeLabel').val() === data.child('bikeLabel').val() && newData.child('avatarColor').val() === data.child('avatarColor').val()",
+          "sharingEnabled": {
+            ".validate": "newData.isBoolean()"
+          },
+          "updatedAt": {
+            ".validate": "newData.isNumber() && newData.val() <= now + 60000"
+          },
+          "$other": {
+            ".validate": "newData.val() === data.val()"
+          }
+        }
+      }
+    },
+    "tripLocations": {
+      "$tripId": {
+        ".read": "auth != null && root.child('tripMembers').child($tripId).child(auth.uid).child('membershipStatus').val() === 'active'",
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid && root.child('trips').child($tripId).child('status').val() === 'active' && root.child('tripMembers').child($tripId).child(auth.uid).child('membershipStatus').val() === 'active' && (!newData.exists() || root.child('tripMembers').child($tripId).child(auth.uid).child('sharingEnabled').val() === true)",
+          ".validate": "!newData.exists() || (newData.hasChildren(['latitude', 'longitude', 'accuracyMeters', 'recordedAt', 'serverReceivedAt', 'status']) && newData.child('latitude').isNumber() && newData.child('latitude').val() >= -90 && newData.child('latitude').val() <= 90 && newData.child('longitude').isNumber() && newData.child('longitude').val() >= -180 && newData.child('longitude').val() <= 180 && newData.child('accuracyMeters').isNumber() && newData.child('accuracyMeters').val() >= 0 && newData.child('accuracyMeters').val() <= 50000 && newData.child('recordedAt').isNumber() && newData.child('recordedAt').val() > 0 && newData.child('recordedAt').val() <= now + 120000 && newData.child('serverReceivedAt').isNumber() && newData.child('serverReceivedAt').val() === now && (newData.child('speedMps').val() === null || (newData.child('speedMps').isNumber() && newData.child('speedMps').val() >= 0 && newData.child('speedMps').val() <= 120)) && (newData.child('headingDegrees').val() === null || (newData.child('headingDegrees').isNumber() && newData.child('headingDegrees').val() >= 0 && newData.child('headingDegrees').val() <= 360)) && (newData.child('status').val() === 'current' || newData.child('status').val() === 'stopped' || newData.child('status').val() === 'stale' || newData.child('status').val() === 'unavailable' || newData.child('status').val() === 'not_sharing') && (newData.child('isSimulated').val() === null || newData.child('isSimulated').isBoolean()))",
+          "latitude": { ".validate": "newData.isNumber()" },
+          "longitude": { ".validate": "newData.isNumber()" },
+          "accuracyMeters": { ".validate": "newData.isNumber()" },
+          "speedMps": { ".validate": "newData.val() === null || newData.isNumber()" },
+          "headingDegrees": { ".validate": "newData.val() === null || newData.isNumber()" },
+          "recordedAt": { ".validate": "newData.isNumber()" },
+          "serverReceivedAt": { ".validate": "newData.val() === now" },
+          "status": { ".validate": "newData.isString()" },
+          "isSimulated": { ".validate": "newData.val() === null || newData.isBoolean()" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+    "tripEvents": {
+      "$tripId": {
+        ".read": "auth != null && root.child('tripMembers').child($tripId).child(auth.uid).child('membershipStatus').val() === 'active'",
+        ".write": false
+      }
+    },
+    "joinCodes": {
+      ".read": false,
+      ".write": false
+    },
+    "rateLimits": {
+      ".read": false,
+      ".write": false
+    }
+  }
+}

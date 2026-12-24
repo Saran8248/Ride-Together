@@ -1,0 +1,31 @@
+{
+  "expo": {
+    "name": "RideTogether",
+    "slug": "ridetogether",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.ridetogether.app",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "RideTogether uses your location only while you explicitly opt in during an active group trip so other trip members can see your approximate position."
+      }
+    },
+    "android": {
+      "package": "com.ridetogether.app",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "RideTogether shares your location only when you turn it on for a specific group trip."
+        }
+      ]
+    ]
+  }
+}

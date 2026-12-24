@@ -1,0 +1,27 @@
+{
+  "name": "ridetogether-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "description": "RideTogether React Native + Expo mobile app (Phase 2 — shares Firebase backend with website)",
+  "main": "expo-router/entry",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "expo": "~52.0.0",
+    "expo-location": "~18.0.0",
+    "expo-status-bar": "~2.0.0",
+    "firebase": "^11.6.0",
+    "react": "18.3.1",
+    "react-native": "0.76.6",
+    "react-native-maps": "1.18.0",
+    "react-native-safe-area-context": "4.12.0"
+  },
+  "devDependencies": {
+    "@types/react": "~18.3.12",
+    "typescript": "^5.8.3"
+  }
+}
