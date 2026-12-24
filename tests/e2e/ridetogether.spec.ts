@@ -122,6 +122,13 @@ test.describe("RideTogether end-to-end MVP journey", () => {
     await expect(riderPage.getByTestId("stop-sharing-btn")).toBeVisible({ timeout: 10_000 });
     await expect(orgPage.getByTestId("hud-riders-btn")).toContainText("1/3", { timeout: 10_000 });
 
+    // Verify BOTH organiser and joined rider have identical route & Follow/Overview toggles
+    await expect(riderPage.getByTestId("follow-me-btn")).toBeVisible();
+    await expect(riderPage.getByTestId("overview-route-btn")).toBeVisible();
+    await orgPage.getByTestId("overview-route-btn").click();
+    await orgPage.waitForTimeout(400);
+    await orgPage.getByTestId("follow-me-btn").click();
+
     // Capture crisp Esri road-tile dark navigation HUD screenshot with real joined rider on route
     await orgPage.waitForTimeout(1800);
     await orgPage.screenshot({

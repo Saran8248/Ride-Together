@@ -75,6 +75,7 @@ export default function TripRoomPage() {
   const [roomLoaded, setRoomLoaded] = useState(false);
 
   const [mapTheme, setMapTheme] = useState<"dark" | "light">("dark");
+  const [cameraMode, setCameraMode] = useState<"follow" | "overview">("follow");
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   const [focusTrigger, setFocusTrigger] = useState(0);
   const [ridersOpen, setRidersOpen] = useState(false);
@@ -512,6 +513,8 @@ export default function TripRoomPage() {
           selectedUid={selectedUid}
           onSelectRider={handleSelectRider}
           focusTrigger={focusTrigger}
+          cameraMode={cameraMode}
+          onUserPan={() => setCameraMode("overview")}
         />
 
         {/* FLOATING TOP HEADER PILL (matches reference screenshot!) */}
@@ -672,18 +675,44 @@ export default function TripRoomPage() {
               </button>
             )}
 
-            {/* Fit route & group */}
+            {/* Follow my vehicle at street-level navigation zoom */}
             <button
               type="button"
               onClick={() => {
                 setSelectedUid(null);
+                setCameraMode("follow");
                 setFocusTrigger((t) => t + 1);
               }}
-              className={`inline-flex h-11 w-11 items-center justify-center rounded-xl border shadow-lg backdrop-blur-md transition-colors ${floatingIconClass}`}
-              title="Fit all riders and route"
-              aria-label="Fit group and route"
+              className={`inline-flex h-11 w-11 items-center justify-center rounded-xl border shadow-lg backdrop-blur-md transition-colors ${
+                cameraMode === "follow"
+                  ? "border-violet-400 bg-violet-600/30 text-violet-200"
+                  : floatingIconClass
+              }`}
+              title="Follow my live position along route"
+              aria-label="Follow my live position"
+              data-testid="follow-me-btn"
             >
               <Crosshair className="h-5 w-5" />
+            </button>
+
+            {/* Full route overview (Start → Destination) */}
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedUid(null);
+                setCameraMode("overview");
+                setFocusTrigger((t) => t + 1);
+              }}
+              className={`inline-flex h-11 w-11 items-center justify-center rounded-xl border shadow-lg backdrop-blur-md transition-colors ${
+                cameraMode === "overview"
+                  ? "border-sky-400 bg-sky-600/25 text-sky-200"
+                  : floatingIconClass
+              }`}
+              title="View full Start → End route & all riders"
+              aria-label="View full route overview"
+              data-testid="overview-route-btn"
+            >
+              <MapPin className="h-5 w-5" />
             </button>
           </div>
         </div>
@@ -752,28 +781,28 @@ export default function TripRoomPage() {
             </div>
           )}
 
-        {/* FLOATING BOTTOM NAVIGATION HUD (matches reference screenshot!) */}
-        <div className="pointer-events-none absolute inset-x-2 bottom-2 z-[450] flex justify-center sm:inset-x-4 sm:bottom-4">
+        {/* FLOATING BOTTOM NAVIGATION HUD (compact so all 4 buttons always fit!) */}
+        <div className="pointer-events-none absolute inset-x-2 bottom-2 z-[450] flex justify-center sm:inset-x-4 sm:bottom-3">
           <div
-            className={`pointer-events-auto w-full max-w-xl rounded-3xl border p-3 shadow-2xl backdrop-blur-xl ${panelSurface}`}
+            className={`pointer-events-auto w-full max-w-xl rounded-2xl border p-2.5 shadow-2xl backdrop-blur-xl ${panelSurface}`}
           >
             {/* Grab bar */}
-            <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-slate-500/40" />
+            <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-slate-500/40" />
 
             {/* Stats Row: SPREAD | ROUTE | ELAPSED */}
             <div className="grid grid-cols-12 gap-2">
               <div
-                className={`col-span-4 rounded-2xl border-2 px-3 py-2.5 ${
+                className={`col-span-4 rounded-xl border-2 px-2.5 py-1.5 ${
                   isDark
                     ? "border-violet-500/70 bg-violet-950/30"
                     : "border-violet-500 bg-violet-50"
                 }`}
               >
-                <p className="text-lg font-extrabold leading-tight tracking-tight tabular-nums sm:text-xl">
+                <p className="text-base font-extrabold leading-tight tracking-tight tabular-nums sm:text-lg">
                   {spreadMeters !== null ? formatRouteDistance(spreadMeters) : "—"}
                 </p>
                 <p
-                  className={`mt-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                  className={`text-[10px] font-bold uppercase tracking-wider ${
                     isDark ? "text-violet-300" : "text-violet-700"
                   }`}
                 >
@@ -782,35 +811,35 @@ export default function TripRoomPage() {
               </div>
 
               <div
-                className={`col-span-8 grid grid-cols-2 divide-x rounded-2xl border px-3 py-2.5 ${
+                className={`col-span-8 grid grid-cols-2 divide-x rounded-xl border px-2.5 py-1.5 ${
                   isDark
                     ? "divide-white/10 border-white/10 bg-white/[0.03]"
                     : "divide-slate-200 border-slate-200 bg-slate-50"
                 }`}
               >
                 <div className="pr-2">
-                  <p className="text-base font-extrabold leading-tight tabular-nums sm:text-lg">
+                  <p className="text-sm font-extrabold leading-tight tabular-nums sm:text-base">
                     {trip.route?.distanceMeters
                       ? formatRouteDistance(trip.route.distanceMeters)
                       : "Not set"}
                   </p>
                   <p
-                    className={`mt-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                    className={`text-[10px] font-bold uppercase tracking-wider ${
                       isDark ? "text-slate-400" : "text-slate-500"
                     }`}
                   >
                     Route
                   </p>
                 </div>
-                <div className="pl-3">
+                <div className="pl-2.5">
                   <p
-                    className="text-base font-extrabold leading-tight tabular-nums sm:text-lg"
+                    className="text-sm font-extrabold leading-tight tabular-nums sm:text-base"
                     data-testid="hud-elapsed-timer"
                   >
                     {formatElapsedTimer(elapsedMs)}
                   </p>
                   <p
-                    className={`mt-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                    className={`text-[10px] font-bold uppercase tracking-wider ${
                       isDark ? "text-slate-400" : "text-slate-500"
                     }`}
                   >
@@ -822,7 +851,7 @@ export default function TripRoomPage() {
 
             {/* Action Row: Riders | Notify | Start/Pause | Finish/Leave */}
             <div
-              className={`mt-2.5 grid grid-cols-4 divide-x rounded-2xl border ${
+              className={`mt-2 grid grid-cols-4 divide-x rounded-xl border ${
                 isDark
                   ? "divide-white/10 border-white/10 bg-white/[0.04]"
                   : "divide-slate-200 border-slate-200 bg-slate-50"
@@ -831,7 +860,7 @@ export default function TripRoomPage() {
               <button
                 type="button"
                 onClick={() => setRidersOpen((o) => !o)}
-                className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-l-2xl px-1 transition-colors ${
+                className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-l-xl px-1 transition-colors ${
                   isDark ? "hover:bg-white/10" : "hover:bg-slate-200/70"
                 }`}
                 data-testid="hud-riders-btn"
@@ -851,7 +880,7 @@ export default function TripRoomPage() {
                 type="button"
                 onClick={handleNotifyGroup}
                 disabled={actionBusy || !isTripActive}
-                className={`flex min-h-14 flex-col items-center justify-center gap-1 px-1 transition-colors disabled:opacity-45 ${
+                className={`flex min-h-12 flex-col items-center justify-center gap-0.5 px-1 transition-colors disabled:opacity-45 ${
                   isDark ? "hover:bg-white/10" : "hover:bg-slate-200/70"
                 }`}
                 title="Send safe-stop request to active riders"
@@ -871,7 +900,7 @@ export default function TripRoomPage() {
                       type="button"
                       onClick={() => handleRideAction("pause")}
                       disabled={actionBusy}
-                      className="flex min-h-14 flex-col items-center justify-center gap-1 px-1 text-amber-400 transition-colors hover:bg-amber-500/15 disabled:opacity-50"
+                      className="flex min-h-12 flex-col items-center justify-center gap-0.5 px-1 text-amber-400 transition-colors hover:bg-amber-500/15 disabled:opacity-50"
                       data-testid="hud-pause-ride-btn"
                     >
                       <Pause className="h-4 w-4" />
@@ -884,7 +913,7 @@ export default function TripRoomPage() {
                         handleRideAction(trip.rideStatus === "paused" ? "resume" : "start")
                       }
                       disabled={actionBusy}
-                      className="flex min-h-14 flex-col items-center justify-center gap-1 px-1 text-emerald-400 transition-colors hover:bg-emerald-500/15 disabled:opacity-50"
+                      className="flex min-h-12 flex-col items-center justify-center gap-0.5 px-1 text-emerald-400 transition-colors hover:bg-emerald-500/15 disabled:opacity-50"
                       data-testid="hud-start-ride-btn"
                     >
                       <Play className="h-4 w-4 fill-current" />
@@ -895,7 +924,7 @@ export default function TripRoomPage() {
                   )
                 ) : (
                   <div
-                    className={`flex min-h-14 flex-col items-center justify-center gap-1 px-1 ${
+                    className={`flex min-h-12 flex-col items-center justify-center gap-0.5 px-1 ${
                       trip.rideStatus === "started"
                         ? "text-violet-400"
                         : trip.rideStatus === "paused"
@@ -923,7 +952,7 @@ export default function TripRoomPage() {
                   </div>
                 )
               ) : (
-                <div className="flex min-h-14 flex-col items-center justify-center gap-1 px-1 text-slate-500">
+                <div className="flex min-h-12 flex-col items-center justify-center gap-0.5 px-1 text-slate-500">
                   <Flag className="h-4 w-4" />
                   <span className="text-[10px] font-semibold">Ended</span>
                 </div>
@@ -936,7 +965,7 @@ export default function TripRoomPage() {
                     type="button"
                     onClick={handleEndTrip}
                     disabled={actionBusy}
-                    className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-r-2xl px-1 text-rose-400 transition-colors hover:bg-rose-500/15 disabled:opacity-50"
+                    className="flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-r-xl px-1 text-rose-400 transition-colors hover:bg-rose-500/15 disabled:opacity-50"
                     data-testid="end-trip-btn"
                   >
                     <Flag className="h-4 w-4" />
@@ -947,7 +976,7 @@ export default function TripRoomPage() {
                     type="button"
                     onClick={handleLeaveTrip}
                     disabled={actionBusy}
-                    className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-r-2xl px-1 text-rose-400 transition-colors hover:bg-rose-500/15 disabled:opacity-50"
+                    className="flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-r-xl px-1 text-rose-400 transition-colors hover:bg-rose-500/15 disabled:opacity-50"
                     data-testid="leave-trip-btn"
                   >
                     <LogOut className="h-4 w-4" />

@@ -6,17 +6,17 @@ import { GroupMapProps } from "./types";
 import { distanceMeters, getInitials, getStatusMeta } from "@/lib/validation";
 
 const DEFAULT_CENTER: [number, number] = [13.22, 77.63];
-const DEFAULT_ZOOM = 11;
+const DEFAULT_ZOOM = 12;
+const NAV_FOLLOW_ZOOM = 16;
 
 /**
- * Reliable, zero-API-key road tiles:
- * Primary: Esri ArcGIS World Street Map (Google Maps–like road clarity, fast global CDN).
+ * Reliable, zero-API-key Esri ArcGIS World Street Map road tiles.
  * Dark mode applies a crisp CSS filter strictly on the tile pane (never on routes/pins!).
  */
 const PRIMARY_TILE_URL =
   "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}";
 const PRIMARY_ATTRIBUTION =
-  'Tiles &copy; Esri &mdash; Source: Esri, TomTom, Garmin, OpenStreetMap contributors';
+  "Tiles &copy; Esri &mdash; Source: Esri, TomTom, Garmin, OpenStreetMap contributors";
 
 function bearingDegrees(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const toRad = (d: number) => (d * Math.PI) / 180;
@@ -36,6 +36,8 @@ export default function LeafletGroupMap({
   selectedUid,
   onSelectRider,
   focusTrigger,
+  cameraMode = "follow",
+  onUserPan,
 }: GroupMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -44,8 +46,13 @@ export default function LeafletGroupMap({
     new Map()
   );
   const didFitInitialRef = useRef(false);
+  const onUserPanRef = useRef(onUserPan);
 
-  // Initialize Leaflet map once + ResizeObserver so tiles never go blank on layout changes
+  useEffect(() => {
+    onUserPanRef.current = onUserPan;
+  }, [onUserPan]);
+
+  // Initialize Leaflet map once + ResizeObserver + user-drag listener
   useEffect(() => {
     const el = containerRef.current;
     if (!el || mapRef.current) return;
@@ -67,7 +74,11 @@ export default function LeafletGroupMap({
     const markersMap = markersRef.current;
     mapRef.current = map;
 
-    // Force crisp tile layout immediately and whenever container resizes
+    // Respect manual panning so map never fights user dragging
+    map.on("dragstart", () => {
+      onUserPanRef.current?.();
+    });
+
     const invalidate = () => map.invalidateSize({ animate: false });
     const timer = setTimeout(invalidate, 150);
     const resizeObserver =
@@ -126,7 +137,7 @@ export default function LeafletGroupMap({
         lineJoin: "round",
       }).addTo(group);
 
-      const chevronCount = Math.min(10, Math.max(2, Math.floor(latLngs.length / 4)));
+      const chevronCount = Math.min(12, Math.max(2, Math.floor(latLngs.length / 4)));
       const step = Math.max(1, Math.floor((latLngs.length - 1) / (chevronCount + 1)));
       for (let i = step; i < latLngs.length - 1; i += step) {
         const p1 = latLngs[i];
@@ -175,16 +186,22 @@ export default function LeafletGroupMap({
     }
 
     if (!didFitInitialRef.current && latLngs.length >= 2) {
-      map.fitBounds(L.latLngBounds(latLngs), {
-        paddingTopLeft: [60, 128],
-        paddingBottomRight: [40, 195],
-        maxZoom: 13,
-      });
+      const selfRider = riders.find((r) => r.isCurrentUser && r.location);
+      if (cameraMode === "follow" && selfRider?.location) {
+        map.setView([selfRider.location.latitude, selfRider.location.longitude], NAV_FOLLOW_ZOOM);
+      } else {
+        map.fitBounds(L.latLngBounds(latLngs), {
+          paddingTopLeft: [56, 118],
+          paddingBottomRight: [40, 178],
+          maxZoom: 13,
+        });
+      }
       didFitInitialRef.current = true;
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route, theme]);
 
-  // Sync real joined rider markers + proximity clustering (+1, +2)
+  // Sync real joined rider markers + clean proximity fan-out + live follow camera
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -211,13 +228,36 @@ export default function LeafletGroupMap({
       nearbyCounts.set(r.member.uid, extra);
     }
 
+    let selfLatLng: [number, number] | null = null;
+    let nonSelfOverlapIdx = 0;
+
     for (const rider of visibleRiders) {
       const uid = rider.member.uid;
       activeUids.add(uid);
 
       const { latitude, longitude, accuracyMeters, headingDegrees } = rider.location!;
-      const latLng: [number, number] = [latitude, longitude];
-      boundsPoints.push(latLng);
+      const realLatLng: [number, number] = [latitude, longitude];
+      if (rider.isCurrentUser) selfLatLng = realLatLng;
+      boundsPoints.push(realLatLng);
+
+      // Slight visual fan-out when another rider stands < 25m from the user so both rounded pins are visible
+      let displayLatLng: [number, number] = realLatLng;
+      if (!rider.isCurrentUser && selfLatLng) {
+        const distToSelf = distanceMeters(
+          latitude,
+          longitude,
+          selfLatLng[0],
+          selfLatLng[1]
+        );
+        if (distToSelf < 25) {
+          const angle = (nonSelfOverlapIdx * 60 + 35) * (Math.PI / 180);
+          displayLatLng = [
+            latitude + Math.sin(angle) * 0.00028,
+            longitude + Math.cos(angle) * 0.00028,
+          ];
+          nonSelfOverlapIdx++;
+        }
+      }
 
       const isSelected = uid === selectedUid;
       const meta = getStatusMeta(rider.effectiveStatus);
@@ -238,6 +278,7 @@ export default function LeafletGroupMap({
               <div class="rt-self-core" style="transform:rotate(${rot}deg)">
                 <span class="rt-self-arrow"></span>
               </div>
+              ${extraCount > 0 ? `<span class="rt-cluster-badge" style="top:2px;right:2px;">+${extraCount}</span>` : ""}
             </div>
           `,
           iconSize: [56, 56],
@@ -287,7 +328,7 @@ export default function LeafletGroupMap({
 
       const existing = markersRef.current.get(uid);
       if (existing) {
-        existing.marker.setLatLng(latLng);
+        existing.marker.setLatLng(displayLatLng);
         existing.marker.setIcon(icon);
         existing.marker.setPopupContent(popupLines);
         existing.marker.setZIndexOffset(
@@ -296,11 +337,11 @@ export default function LeafletGroupMap({
 
         if (accuracyMeters > 0) {
           if (existing.circle) {
-            existing.circle.setLatLng(latLng);
+            existing.circle.setLatLng(realLatLng);
             existing.circle.setRadius(Math.min(accuracyMeters, 400));
             existing.circle.setStyle({ color: meta.markerColor, fillColor: meta.markerColor });
           } else {
-            existing.circle = L.circle(latLng, {
+            existing.circle = L.circle(realLatLng, {
               radius: Math.min(accuracyMeters, 400),
               color: meta.markerColor,
               fillColor: meta.markerColor,
@@ -311,7 +352,7 @@ export default function LeafletGroupMap({
           }
         }
       } else {
-        const marker = L.marker(latLng, {
+        const marker = L.marker(displayLatLng, {
           icon,
           zIndexOffset: rider.isCurrentUser ? 1200 : isSelected ? 1000 : isLive ? 250 : 100,
           title: `${rider.member.displayName} — ${meta.label}`,
@@ -322,7 +363,7 @@ export default function LeafletGroupMap({
 
         const circle =
           accuracyMeters > 0
-            ? L.circle(latLng, {
+            ? L.circle(realLatLng, {
                 radius: Math.min(accuracyMeters, 400),
                 color: meta.markerColor,
                 fillColor: meta.markerColor,
@@ -344,21 +385,34 @@ export default function LeafletGroupMap({
       }
     });
 
+    // Smoothly FOLLOW the current user's vehicle on EVERY rider's screen identically
+    // when cameraMode === "follow" and no specific teammate is selected!
+    if (cameraMode === "follow" && selfLatLng && !selectedUid) {
+      const targetZoom = Math.max(map.getZoom(), NAV_FOLLOW_ZOOM);
+      if (!didFitInitialRef.current) {
+        map.setView(selfLatLng, NAV_FOLLOW_ZOOM);
+        didFitInitialRef.current = true;
+      } else {
+        map.flyTo(selfLatLng, targetZoom, { duration: 0.55 });
+      }
+      return;
+    }
+
     if (!didFitInitialRef.current && boundsPoints.length > 0) {
       if (boundsPoints.length === 1) {
-        map.setView(boundsPoints[0], 14);
+        map.setView(boundsPoints[0], NAV_FOLLOW_ZOOM - 1);
       } else {
         map.fitBounds(L.latLngBounds(boundsPoints), {
-          paddingTopLeft: [60, 128],
-          paddingBottomRight: [40, 195],
-          maxZoom: 13,
+          paddingTopLeft: [56, 118],
+          paddingBottomRight: [40, 178],
+          maxZoom: 14,
         });
       }
       didFitInitialRef.current = true;
     }
-  }, [riders, selectedUid, onSelectRider, theme]);
+  }, [riders, selectedUid, onSelectRider, theme, cameraMode]);
 
-  // Explicit recenter / focus selected rider or full route+group
+  // Explicit recenter / overview / focus selected rider trigger
   useEffect(() => {
     const map = mapRef.current;
     if (!map || focusTrigger === 0) return;
@@ -366,10 +420,20 @@ export default function LeafletGroupMap({
     if (selectedUid) {
       const target = riders.find((r) => r.member.uid === selectedUid && r.location);
       if (target?.location) {
-        map.flyTo([target.location.latitude, target.location.longitude], 15, {
+        map.flyTo([target.location.latitude, target.location.longitude], NAV_FOLLOW_ZOOM, {
           duration: 0.5,
         });
         markersRef.current.get(selectedUid)?.marker.openPopup();
+        return;
+      }
+    }
+
+    if (cameraMode === "follow") {
+      const selfRider = riders.find((r) => r.isCurrentUser && r.location);
+      if (selfRider?.location) {
+        map.flyTo([selfRider.location.latitude, selfRider.location.longitude], NAV_FOLLOW_ZOOM, {
+          duration: 0.5,
+        });
         return;
       }
     }
@@ -387,12 +451,12 @@ export default function LeafletGroupMap({
       map.flyTo(points[0], 14, { duration: 0.5 });
     } else if (points.length > 1) {
       map.fitBounds(L.latLngBounds(points), {
-        paddingTopLeft: [60, 128],
-        paddingBottomRight: [40, 195],
-        maxZoom: 13,
+        paddingTopLeft: [56, 118],
+        paddingBottomRight: [40, 178],
+        maxZoom: 14,
       });
     }
-  }, [focusTrigger, selectedUid, riders, route]);
+  }, [focusTrigger, selectedUid, riders, route, cameraMode]);
 
   return (
     <div

@@ -42,6 +42,8 @@ export default function GoogleGroupMap({
   selectedUid,
   onSelectRider,
   focusTrigger,
+  cameraMode = "follow",
+  onUserPan,
 }: GroupMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<google.maps.Map | null>(null);
@@ -49,6 +51,10 @@ export default function GoogleGroupMap({
   const routePolylineRef = useRef<google.maps.Polyline | null>(null);
   const infoWindowRef = useRef<google.maps.InfoWindow | null>(null);
   const didFitRef = useRef(false);
+  const onUserPanRef = useRef(onUserPan);
+  useEffect(() => {
+    onUserPanRef.current = onUserPan;
+  }, [onUserPan]);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -65,6 +71,9 @@ export default function GoogleGroupMap({
           fullscreenControl: false,
         });
         infoWindowRef.current = new google.maps.InfoWindow();
+        mapRef.current.addListener("dragstart", () => {
+          onUserPanRef.current?.();
+        });
       })
       .catch((err) => {
         if (active) setLoadError(err instanceof Error ? err.message : "Map failed to load");
@@ -177,6 +186,14 @@ export default function GoogleGroupMap({
       }
     });
 
+    const selfRider = riders.find((r) => r.isCurrentUser && r.location);
+    if (cameraMode === "follow" && selfRider?.location && !selectedUid) {
+      map.panTo({ lat: selfRider.location.latitude, lng: selfRider.location.longitude });
+      if ((map.getZoom() || 0) < 15) map.setZoom(16);
+      didFitRef.current = true;
+      return;
+    }
+
     if (!didFitRef.current && count > 0) {
       if (count === 1) {
         map.setCenter(bounds.getCenter());
@@ -186,7 +203,7 @@ export default function GoogleGroupMap({
       }
       didFitRef.current = true;
     }
-  }, [riders, selectedUid, onSelectRider]);
+  }, [riders, selectedUid, onSelectRider, cameraMode]);
 
   useEffect(() => {
     const map = mapRef.current;
