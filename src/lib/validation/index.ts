@@ -311,7 +311,15 @@ export function formatFirebaseError(err: unknown): string {
     case "auth/too-many-requests":
       return "Too many attempts. Please wait a moment before trying again.";
     case "auth/network-request-failed":
-      return "Network error. Check your connection (or local Firebase emulators) and try again.";
+      if (
+        typeof window !== "undefined" &&
+        window.location.hostname !== "localhost" &&
+        window.location.hostname !== "127.0.0.1" &&
+        process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATOR === "true"
+      ) {
+        return "Cannot reach local Firebase emulators from a remote link (like devtunnels.ms). Ask the organiser to connect a live Firebase project in .env.local so remote riders can sign up.";
+      }
+      return "Network error. Check your internet connection (or local Firebase emulators on localhost) and try again.";
     case "auth/requires-recent-login":
       return "For your security, please sign out and sign back in before deleting your account.";
     default: {

@@ -19,6 +19,7 @@ interface AuthContextValue {
   profile: UserProfile | null;
   loading: boolean;
   isEmulator: boolean;
+  remoteEmulatorMismatch: boolean;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (input: {
     email: string;
@@ -42,6 +43,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [isEmulator, setIsEmulator] = useState(false);
+  const [remoteEmulatorMismatch, setRemoteEmulatorMismatch] = useState(false);
 
   const loadOrCreateProfile = useCallback(async (fbUser: User): Promise<UserProfile> => {
     const existing = await fetchUserProfile(fbUser.uid);
@@ -62,6 +64,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const services = getFirebaseServices();
     setIsEmulator(services.isEmulator);
+    setRemoteEmulatorMismatch(services.remoteEmulatorMismatch);
 
     const unsubscribe = onAuthStateChanged(services.auth, async (fbUser) => {
       setUser(fbUser);
@@ -168,6 +171,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         profile,
         loading,
         isEmulator,
+        remoteEmulatorMismatch,
         signIn,
         signUp,
         signOut,

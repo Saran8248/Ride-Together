@@ -14,7 +14,7 @@ import { formatFirebaseError, signInSchema, signUpSchema } from "@/lib/validatio
 function LoginFormInner() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { user, loading, signIn, signUp } = useAuth();
+  const { user, loading, remoteEmulatorMismatch, signIn, signUp } = useAuth();
 
   const initialMode = searchParams.get("mode") === "signup" ? "signup" : "signin";
   const nextPath = searchParams.get("next") || "/dashboard";
@@ -84,6 +84,22 @@ function LoginFormInner() {
       </div>
 
       <Card className="p-6">
+        {remoteEmulatorMismatch && (
+          <div
+            role="alert"
+            className="mb-5 rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs leading-relaxed text-amber-950"
+          >
+            <p className="font-bold">Local emulator mode cannot be reached from this phone/link</p>
+            <p className="mt-1">
+              This link ({typeof window !== "undefined" ? window.location.hostname : "devtunnel"}) only
+              forwards the website port (3000), not the local Firebase emulators running on the
+              host computer (<code>127.0.0.1:9099/9000/5001</code>). Connect a real Firebase
+              project in <code>.env.local</code> for remote riders to sign up and share live
+              location.
+            </p>
+          </div>
+        )}
+
         <div className="mb-5 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
           <button
             type="button"

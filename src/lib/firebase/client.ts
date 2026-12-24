@@ -45,12 +45,27 @@ const globalForFirebase = globalThis as typeof globalThis & {
   __rtEmulatorsConnected?: boolean;
 };
 
+export function isLocalHostname(hostname: string): boolean {
+  return (
+    hostname === "localhost" ||
+    hostname === "127.0.0.1" ||
+    hostname === "::1" ||
+    hostname === "[::1]"
+  );
+}
+
+export function isRemoteEmulatorMismatch(): boolean {
+  if (!useEmulator || typeof window === "undefined") return false;
+  return !isLocalHostname(window.location.hostname);
+}
+
 export function getFirebaseServices(): {
   app: FirebaseApp;
   auth: Auth;
   db: Database;
   functions: Functions;
   isEmulator: boolean;
+  remoteEmulatorMismatch: boolean;
 } {
   if (!cachedApp) {
     cachedApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
@@ -94,11 +109,14 @@ export function getFirebaseServices(): {
     globalForFirebase.__rtEmulatorsConnected = true;
   }
 
+  const remoteEmulatorMismatch = isRemoteEmulatorMismatch();
+
   return {
     app: cachedApp,
     auth: cachedAuth,
     db: cachedDb,
     functions: cachedFunctions,
     isEmulator: useEmulator,
+    remoteEmulatorMismatch,
   };
 }
