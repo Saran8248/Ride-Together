@@ -20,6 +20,7 @@ const eslintConfig = [
       "functions/lib/**",
       "functions/node_modules/**",
       "mobile/**",
+      "ridetogether-app/**",
       "playwright-report/**",
       "test-results/**",
     ],

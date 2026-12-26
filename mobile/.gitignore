@@ -1,0 +1,12 @@
+node_modules/
+.expo/
+dist/
+android/
+ios/
+.env
+.env.local
+*.jks
+*.keystore
+*.p8
+*.p12
+*.log

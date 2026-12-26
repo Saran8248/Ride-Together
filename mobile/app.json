@@ -2,30 +2,73 @@
   "expo": {
     "name": "RideTogether",
     "slug": "ridetogether",
-    "version": "0.1.0",
+    "version": "1.0.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
+    "scheme": "ridetogether",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#F4F5F3",
+    "splash": {
+      "backgroundColor": "#1F6344",
+      "resizeMode": "contain"
+    },
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.ridetogether.app",
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "RideTogether uses your location only while you explicitly opt in during an active group trip so other trip members can see your approximate position."
+        "NSLocationWhenInUseUsageDescription": "RideTogether uses your location only when you explicitly opt in during an active group trip so other trip members can see your approximate position.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "RideTogether shares your location with your active trip room even when the screen is locked, only while you have sharing turned on.",
+        "UIBackgroundModes": ["location"]
       }
     },
     "android": {
       "package": "com.ridetogether.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#1F6344"
+      },
       "permissions": [
-        "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION"
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_LOCATION",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE"
+      ],
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": false,
+          "data": [
+            {
+              "scheme": "ridetogether",
+              "host": "trip",
+              "pathPrefix": "/join"
+            }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
       ]
     },
     "plugins": [
+      "expo-router",
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "RideTogether shares your location only when you turn it on for a specific group trip."
+          "locationWhenInUsePermission": "RideTogether shares your location only when you turn it on for a specific group trip.",
+          "locationAlwaysAndWhenInUsePermission": "RideTogether shares your location during an active trip when you explicitly opt in, including when your screen is locked.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
         }
       ]
-    ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "router": {
+        "origin": false
+      }
+    }
   }
 }

@@ -1,0 +1,75 @@
+{
+  "expo": {
+    "name": "RideTogether",
+    "slug": "ridetogether",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "ridetogether",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0B0F14",
+    "splash": {
+      "backgroundColor": "#0B0F14",
+      "resizeMode": "contain"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.ridetogether.app",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "RideTogether uses your location while you view the trip map and when you explicitly share your position with your riding group.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "RideTogether shares your location with your private trip room while an active ride is running and you have opted in, even when your screen is locked.",
+        "UIBackgroundModes": ["location"]
+      }
+    },
+    "android": {
+      "package": "com.ridetogether.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#0B0F14"
+      },
+      "permissions": [
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_LOCATION",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE"
+      ],
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": false,
+          "data": [
+            {
+              "scheme": "ridetogether",
+              "host": "trip",
+              "pathPrefix": "/join"
+            }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "RideTogether uses your location when you view the trip map and when you explicitly start sharing with your riding group.",
+          "locationAlwaysAndWhenInUsePermission": "RideTogether shares your location with your private trip room during an active trip when you explicitly opt in, including when the screen is locked.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      "@maplibre/maplibre-react-native"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "router": {
+        "origin": false
+      }
+    }
+  }
+}
