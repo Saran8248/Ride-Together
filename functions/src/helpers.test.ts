@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   JOIN_CODE_LENGTH,
+  buildMemberDeactivation,
   generateJoinCode,
   hashJoinCode,
   isValidJoinCodeFormat,
@@ -48,5 +49,39 @@ describe("Cloud Functions helpers", () => {
     const c2 = pickAvatarColor("uid-123");
     expect(c1).toBe(c2);
     expect(c1).toMatch(/^#[0-9A-F]{6}$/i);
+  });
+
+  it("uses the pre-read member while the first RTDB transaction snapshot is empty", () => {
+    const existing = {
+      role: "rider",
+      displayName: "Meera Nair",
+      membershipStatus: "active",
+      sharingEnabled: true,
+    };
+
+    expect(buildMemberDeactivation(null, existing, 123)).toMatchObject({
+      membershipStatus: "left",
+      sharingEnabled: false,
+      leftAt: 123,
+      displayName: "Meera Nair",
+    });
+    expect(buildMemberDeactivation({ ...existing, membershipStatus: "left" }, existing, 123)).toBeUndefined();
+  });
+
+  it("anonymizes a deleted member when deactivating their trip record", () => {
+    expect(
+      buildMemberDeactivation(
+        { displayName: "Meera Nair", membershipStatus: "active", bikeLabel: "KTM 390" },
+        null,
+        456,
+        true
+      )
+    ).toMatchObject({
+      displayName: "Deleted rider",
+      bikeLabel: null,
+      membershipStatus: "left",
+      sharingEnabled: false,
+      leftAt: 456,
+    });
   });
 });

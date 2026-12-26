@@ -64,6 +64,15 @@ export function RouteLocationPicker({
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchRequestRef = useRef(0);
+
+  useEffect(
+    () => () => {
+      searchRequestRef.current += 1;
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    },
+    []
+  );
 
   // Proximity bias anchor: prefer Start pin, then last known GPS fix
   const biasCoords = startPoint
@@ -123,21 +132,19 @@ export function RouteLocationPicker({
   ]);
 
   const handleSearch = (query: string, field: "start" | "end") => {
+    const requestId = ++searchRequestRef.current;
     setActiveField(field);
     setSearchMessage(null);
+    setSuggestions([]);
     if (field === "start") {
       setStartQuery(query);
-      if (!query.trim()) {
-        setStartPoint(null);
-        setStartFullAddress(null);
-        setGpsFix(null);
-      }
+      setStartPoint(null);
+      setStartFullAddress(null);
+      setGpsFix(null);
     } else {
       setEndQuery(query);
-      if (!query.trim()) {
-        setEndPoint(null);
-        setEndFullAddress(null);
-      }
+      setEndPoint(null);
+      setEndFullAddress(null);
     }
 
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -150,16 +157,23 @@ export function RouteLocationPicker({
 
     debounceRef.current = setTimeout(async () => {
       setSearching(true);
-      const results = await searchPlaces(trimmed, biasCoords);
-      setSuggestions(results);
-      if (results.length === 0) {
-        setSearchMessage("No exact match found. Try adding your city name or tap the map.");
+      try {
+        const results = await searchPlaces(trimmed, biasCoords);
+        if (requestId !== searchRequestRef.current) return;
+        setSuggestions(results);
+        if (results.length === 0) {
+          setSearchMessage("No exact match found. Try adding your city name or tap the map.");
+        }
+      } finally {
+        if (requestId === searchRequestRef.current) setSearching(false);
       }
-      setSearching(false);
     }, 320);
   };
 
   const selectSuggestion = (place: PlaceSuggestion) => {
+    searchRequestRef.current += 1;
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    setSearching(false);
     const point: RoutePoint = {
       name: place.name,
       latitude: place.latitude,
@@ -186,6 +200,9 @@ export function RouteLocationPicker({
     lng: number,
     isDrag = false
   ) => {
+    searchRequestRef.current += 1;
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    setSearching(false);
     const addr = await reverseGeocodeDetailed(lat, lng);
     const point: RoutePoint = { name: addr.shortName, latitude: lat, longitude: lng };
     if (type === "start") {
@@ -204,6 +221,10 @@ export function RouteLocationPicker({
   };
 
   const handleUseMyLocation = async () => {
+    searchRequestRef.current += 1;
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    setSearching(false);
+    setSuggestions([]);
     setLocationError(null);
     setLocating(true);
     setGpsProgress(null);
@@ -241,6 +262,9 @@ export function RouteLocationPicker({
   };
 
   const applyPreset = (preset: (typeof QUICK_ROUTE_PRESETS)[number]) => {
+    searchRequestRef.current += 1;
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    setSearching(false);
     setStartPoint(preset.start);
     setEndPoint(preset.end);
     setStartQuery(preset.start.name);

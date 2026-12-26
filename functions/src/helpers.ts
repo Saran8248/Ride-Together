@@ -43,6 +43,25 @@ export function sanitizeBikeLabel(label: string | undefined | null): string | nu
   return cleaned.length > 0 ? cleaned : null;
 }
 
+export function buildMemberDeactivation(
+  current: Record<string, unknown> | null,
+  initialSnapshot: Record<string, unknown> | null,
+  now: number,
+  anonymize = false
+): Record<string, unknown> | undefined {
+  const member = current ?? initialSnapshot;
+  if (!member || member.membershipStatus !== "active") return undefined;
+
+  return {
+    ...member,
+    membershipStatus: "left",
+    sharingEnabled: false,
+    leftAt: now,
+    updatedAt: now,
+    ...(anonymize ? { displayName: "Deleted rider", bikeLabel: null } : {}),
+  };
+}
+
 export const AVATAR_COLORS = [
   "#2563EB",
   "#059669",

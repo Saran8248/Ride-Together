@@ -400,7 +400,7 @@ export default function TripRoomPage() {
       showToast("Trip room link copied.");
       setTimeout(() => setCopiedLink(false), 2000);
     } catch {
-      // ignore
+      showToast("Clipboard access was blocked. Copy the trip room URL from your browser address bar.");
     }
   };
 

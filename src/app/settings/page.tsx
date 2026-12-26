@@ -119,7 +119,10 @@ export default function SettingsPage() {
               label="Display name"
               name="displayName"
               value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
+              onChange={(e) => {
+                setDisplayName(e.target.value);
+                setSaved(false);
+              }}
               required
             />
             <Input
@@ -128,7 +131,10 @@ export default function SettingsPage() {
               placeholder="e.g. RE Himalayan 450"
               hint="Shown on trip maps instead of your phone number so similar names stay distinct."
               value={bikeLabel}
-              onChange={(e) => setBikeLabel(e.target.value)}
+              onChange={(e) => {
+                setBikeLabel(e.target.value);
+                setSaved(false);
+              }}
             />
 
             <div className="space-y-2">
@@ -138,7 +144,10 @@ export default function SettingsPage() {
                   <button
                     key={hex}
                     type="button"
-                    onClick={() => setAvatarColor(hex)}
+                    onClick={() => {
+                      setAvatarColor(hex);
+                      setSaved(false);
+                    }}
                     className={`flex h-9 w-9 items-center justify-center rounded-full border-2 transition-transform ${
                       avatarColor === hex
                         ? "scale-110 border-slate-900"

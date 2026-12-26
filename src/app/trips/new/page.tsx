@@ -27,6 +27,7 @@ export default function CreateTripPage() {
   const [submitting, setSubmitting] = useState(false);
   const [created, setCreated] = useState<CreateTripResult | null>(null);
   const [copied, setCopied] = useState<"code" | "link" | null>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!loading && !user) {
@@ -70,12 +71,13 @@ export default function CreateTripPage() {
     : "";
 
   const copyText = async (text: string, type: "code" | "link") => {
+    setCopyError(null);
     try {
       await navigator.clipboard.writeText(text);
       setCopied(type);
       setTimeout(() => setCopied(null), 2000);
     } catch {
-      // ignore
+      setCopyError("Clipboard access was blocked. Select the code or link and copy it manually.");
     }
   };
 
@@ -254,6 +256,11 @@ export default function CreateTripPage() {
                   )}
                 </Button>
               </div>
+              {copyError && (
+                <p role="alert" className="mt-3 text-xs font-medium text-rose-800">
+                  {copyError}
+                </p>
+              )}
             </div>
 
             <p className="mt-4 flex items-center justify-center gap-1.5 text-xs text-slate-500">

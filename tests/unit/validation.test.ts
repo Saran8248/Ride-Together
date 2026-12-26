@@ -12,6 +12,7 @@ import {
   locationPayloadSchema,
   normalizeJoinCode,
   shouldPublishLocation,
+  safeInternalPath,
   signUpSchema,
 } from "@/lib/validation";
 import { buildMockRiders } from "@/lib/mock/demoRiders";
@@ -24,6 +25,13 @@ describe("Validation & formatting helpers", () => {
     expect(joinCodeSchema.safeParse("ab9-k2x").success).toBe(true);
     expect(joinCodeSchema.safeParse("123").success).toBe(false);
     expect(joinCodeSchema.safeParse("ABCD$%").success).toBe(false);
+  });
+
+  it("accepts safe internal return paths and rejects external redirects", () => {
+    expect(safeInternalPath("/trips/abc?tab=map#riders")).toBe("/trips/abc?tab=map#riders");
+    expect(safeInternalPath("//attacker.example/path")).toBe("/dashboard");
+    expect(safeInternalPath("/\\\\attacker.example/path")).toBe("/dashboard");
+    expect(safeInternalPath("https://attacker.example/path")).toBe("/dashboard");
   });
 
   it("validates sign-up and trip creation schemas", () => {

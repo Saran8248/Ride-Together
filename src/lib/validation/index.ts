@@ -81,6 +81,18 @@ export function normalizeJoinCode(raw: string): string {
   return raw.toUpperCase().replace(/[^A-Z0-9]/g, "").trim();
 }
 
+export function safeInternalPath(raw: string | null | undefined, fallback = "/dashboard"): string {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return fallback;
+
+  try {
+    const base = "https://ridetogether.invalid";
+    const target = new URL(raw, base);
+    return target.origin === base ? `${target.pathname}${target.search}${target.hash}` : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export function formatJoinCode(code: string): string {
   const clean = normalizeJoinCode(code);
   if (clean.length === 6) {

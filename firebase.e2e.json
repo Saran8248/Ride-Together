@@ -1,0 +1,19 @@
+{
+  "database": {
+    "rules": "database.rules.json"
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "ignore": ["node_modules", ".git", "firebase-debug.log", "firebase-debug.*.log", "*.local"]
+    }
+  ],
+  "emulators": {
+    "auth": { "host": "127.0.0.1", "port": 19099 },
+    "database": { "host": "127.0.0.1", "port": 19000 },
+    "functions": { "host": "127.0.0.1", "port": 15001 },
+    "ui": { "enabled": false },
+    "singleProjectMode": true
+  }
+}

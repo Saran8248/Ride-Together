@@ -8,6 +8,7 @@ import {
   JOIN_RATE_LIMIT_MAX_ATTEMPTS,
   JOIN_RATE_LIMIT_WINDOW_MS,
   MAX_TRIP_DURATION_MS,
+  buildMemberDeactivation,
   generateJoinCode,
   hashJoinCode,
   isValidJoinCodeFormat,
@@ -656,6 +657,41 @@ export const joinTrip = onCall(async (request) => {
   return { tripId, name: trip.name, alreadyMember: false };
 });
 
+async function deactivateTripMember(
+  tripId: string,
+  uid: string,
+  now: number,
+  anonymize = false
+): Promise<{ exists: boolean; wasActive: boolean; displayName: string }> {
+  const memberRef = db.ref(`tripMembers/${tripId}/${uid}`);
+  const initialSnapshot = (await memberRef.get()).val() as Record<string, unknown> | null;
+  if (!initialSnapshot) {
+    return { exists: false, wasActive: false, displayName: anonymize ? "Deleted rider" : "Rider" };
+  }
+  if (initialSnapshot.membershipStatus !== "active") {
+    return {
+      exists: true,
+      wasActive: false,
+      displayName: typeof initialSnapshot.displayName === "string" ? initialSnapshot.displayName : "Rider",
+    };
+  }
+
+  let useInitialSnapshot = true;
+  const result = await memberRef.transaction(
+    (current: Record<string, unknown> | null) => {
+      const fallback = useInitialSnapshot ? initialSnapshot : null;
+      useInitialSnapshot = false;
+      return buildMemberDeactivation(current, fallback, now, anonymize);
+    }
+  );
+  const member = (result.snapshot.val() || initialSnapshot) as { displayName?: string };
+  return {
+    exists: true,
+    wasActive: result.committed,
+    displayName: member?.displayName || (anonymize ? "Deleted rider" : "Rider"),
+  };
+}
+
 /**
  * Leave a trip: revokes active membership, turns off sharing, deletes live location record.
  */
@@ -666,43 +702,32 @@ export const leaveTrip = onCall(async (request) => {
     throw new HttpsError("invalid-argument", "tripId is required.");
   }
 
-  const memberSnap = await db.ref(`tripMembers/${tripId}/${uid}`).get();
-  if (!memberSnap.exists()) {
+  const now = Date.now();
+  const deactivation = await deactivateTripMember(tripId, uid, now);
+  if (!deactivation.exists) {
     throw new HttpsError("not-found", "You are not a member of this trip.");
   }
 
-  const member = memberSnap.val() as {
-    membershipStatus: string;
-    displayName?: string;
-  };
-  if (member.membershipStatus !== "active") {
-    return { left: true };
-  }
-
-  const now = Date.now();
-  const eventRef = db.ref(`tripEvents/${tripId}`).push();
-
   const updates: Record<string, unknown> = {
-    [`tripMembers/${tripId}/${uid}/membershipStatus`]: "left",
-    [`tripMembers/${tripId}/${uid}/sharingEnabled`]: false,
-    [`tripMembers/${tripId}/${uid}/leftAt`]: now,
-    [`tripMembers/${tripId}/${uid}/updatedAt`]: now,
     [`tripLocations/${tripId}/${uid}`]: null,
     [`userTrips/${uid}/${tripId}`]: null,
-    [`tripEvents/${tripId}/${eventRef.key}`]: {
+  };
+  if (deactivation.wasActive) {
+    const eventRef = db.ref(`tripEvents/${tripId}`).push();
+    updates[`tripEvents/${tripId}/${eventRef.key}`] = {
       type: "member_left",
       actorUid: uid,
       createdAt: now,
-      metadata: {
-        actorName: member.displayName || "Rider",
-      },
-    },
-  };
+      metadata: { actorName: deactivation.displayName },
+    };
+  }
 
   await db.ref().update(updates);
-  await db.ref(`trips/${tripId}/memberCount`).transaction((current: number | null) => {
-    return Math.max(0, (current ?? 1) - 1);
-  });
+  if (deactivation.wasActive) {
+    await db.ref(`trips/${tripId}/memberCount`).transaction((current: number | null) => {
+      return Math.max(0, (current ?? 1) - 1);
+    });
+  }
 
   return { left: true };
 });
@@ -794,11 +819,12 @@ export const deleteAccountData = onCall(async (request) => {
     [`userTrips/${uid}`]: null,
     [`rateLimits/${uid}`]: null,
   };
+  const releasedTripIds: string[] = [];
 
   for (const tripId of Object.keys(userTrips)) {
+    const deactivation = await deactivateTripMember(tripId, uid, now, true);
+    if (deactivation.wasActive) releasedTripIds.push(tripId);
     updates[`tripLocations/${tripId}/${uid}`] = null;
-    updates[`tripMembers/${tripId}/${uid}/membershipStatus`] = "left";
-    updates[`tripMembers/${tripId}/${uid}/sharingEnabled`] = false;
     updates[`tripMembers/${tripId}/${uid}/displayName`] = "Deleted rider";
     updates[`tripMembers/${tripId}/${uid}/bikeLabel`] = null;
     updates[`tripMembers/${tripId}/${uid}/leftAt`] = now;
@@ -806,6 +832,13 @@ export const deleteAccountData = onCall(async (request) => {
   }
 
   await db.ref().update(updates);
+  await Promise.all(
+    releasedTripIds.map((tripId) =>
+      db.ref(`trips/${tripId}/memberCount`).transaction((current: number | null) => {
+        return Math.max(0, (current ?? 1) - 1);
+      })
+    )
+  );
   await admin.auth().deleteUser(uid);
 
   return { deleted: true };

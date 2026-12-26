@@ -9,7 +9,7 @@ import { SiteHeader } from "@/components/layout/SiteHeader";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Card } from "@/components/ui/Card";
-import { formatFirebaseError, signInSchema, signUpSchema } from "@/lib/validation";
+import { formatFirebaseError, safeInternalPath, signInSchema, signUpSchema } from "@/lib/validation";
 
 function LoginFormInner() {
   const searchParams = useSearchParams();
@@ -29,7 +29,7 @@ function LoginFormInner() {
 
   useEffect(() => {
     if (!loading && user) {
-      const safeNext = nextPath.startsWith("/") ? nextPath : "/dashboard";
+      const safeNext = safeInternalPath(nextPath);
       router.replace(safeNext);
     }
   }, [loading, user, router, nextPath]);
