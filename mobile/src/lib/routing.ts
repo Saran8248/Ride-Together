@@ -1,29 +1,29 @@
 import { Linking, Platform } from "react-native";
+import { decodeGooglePolyline, simplifyRoadPolyline } from "./polyline";
 import type { RoutePoint, TripRoute } from "@/types";
 import type { LatLng } from "./distance";
 
-const GEOCODE_URL = (process.env.EXPO_PUBLIC_GEOCODE_URL || "https://photon.komoot.io/api").replace(/\/+$/, "");
-const ROUTING_URL = (process.env.EXPO_PUBLIC_ROUTING_BASE_URL || "https://router.project-osrm.org").replace(/\/+$/, "");
+export { decodeGooglePolyline, simplifyRoadPolyline };
 
-function downsample(coords: Array<[number, number]>, maxPoints = 90): Array<[number, number]> {
-  if (coords.length <= maxPoints) return coords;
-  const step = (coords.length - 1) / (maxPoints - 1);
-  const out: Array<[number, number]> = [];
-  for (let i = 0; i < maxPoints; i++) {
-    const pt = coords[Math.round(i * step)];
-    if (pt) out.push(pt);
-  }
-  return out;
-}
+const GEOCODE_URL = (process.env.EXPO_PUBLIC_GEOCODE_URL || "https://photon.komoot.io/api").replace(
+  /\/+$/,
+  ""
+);
+const ROUTING_URL = (
+  process.env.EXPO_PUBLIC_ROUTING_BASE_URL || "https://router.project-osrm.org"
+).replace(/\/+$/, "");
 
-export async function searchPlaces(query: string): Promise<RoutePoint[]> {
+export async function searchPlaces(query: string, near?: LatLng | null): Promise<RoutePoint[]> {
   const q = query.trim();
   if (q.length < 3) return [];
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8000);
   try {
-    const res = await fetch(`${GEOCODE_URL}?q=${encodeURIComponent(q)}&limit=5`, {
+    const biasParams = near
+      ? `&lat=${encodeURIComponent(near.latitude.toFixed(4))}&lon=${encodeURIComponent(near.longitude.toFixed(4))}`
+      : "";
+    const res = await fetch(`${GEOCODE_URL}?q=${encodeURIComponent(q)}&limit=5${biasParams}`, {
       signal: controller.signal,
       headers: { "User-Agent": "RideTogetherMobile/1.0" },
     });
@@ -31,7 +31,7 @@ export async function searchPlaces(query: string): Promise<RoutePoint[]> {
     const data = (await res.json()) as {
       features?: Array<{
         geometry?: { coordinates?: [number, number] };
-        properties?: { name?: string; city?: string; state?: string; country?: string };
+        properties?: { name?: string; street?: string; city?: string; state?: string };
       }>;
     };
     const results: RoutePoint[] = [];
@@ -42,10 +42,12 @@ export async function searchPlaces(query: string): Promise<RoutePoint[]> {
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
       const p = f.properties ?? {};
       const parts = Array.from(
-        new Set([p.name, p.city, p.state].filter((x): x is string => Boolean(x?.trim())))
+        new Set(
+          [p.name, p.street, p.city, p.state].filter((x): x is string => Boolean(x?.trim()))
+        )
       );
       results.push({
-        name: (parts.slice(0, 2).join(", ") || `${lat.toFixed(4)}, ${lng.toFixed(4)}`).slice(0, 80),
+        name: (parts.slice(0, 3).join(", ") || `${lat.toFixed(4)}, ${lng.toFixed(4)}`).slice(0, 80),
         latitude: lat,
         longitude: lng,
       });
@@ -56,24 +58,64 @@ export async function searchPlaces(query: string): Promise<RoutePoint[]> {
   }
 }
 
+/**
+ * Fetches full road-following geometry from OSRM (`overview=full`), preserving real turns,
+ * corners, junctions, and left/right curves via Ramer–Douglas–Peucker simplification.
+ * Optionally uses Google Directions API if `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` is provided.
+ */
 export async function buildRoadRoute(start: RoutePoint, end: RoutePoint): Promise<TripRoute> {
-  const fallback: TripRoute = {
-    start,
-    end,
-    distanceMeters: null,
-    durationSeconds: null,
-    polyline: [
-      [start.latitude, start.longitude],
-      [end.latitude, end.longitude],
-    ],
-  };
+  const googleKey = (process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || "").trim();
 
+  // 1. Optional Google Directions API (exact Google Maps road snapping when key is configured)
+  if (googleKey) {
+    try {
+      const gUrl =
+        `https://maps.googleapis.com/maps/api/directions/json?origin=${start.latitude},${start.longitude}` +
+        `&destination=${end.latitude},${end.longitude}&mode=driving&key=${encodeURIComponent(googleKey)}`;
+      const res = await fetch(gUrl);
+      if (res.ok) {
+        const gData = (await res.json()) as {
+          status?: string;
+          routes?: Array<{
+            overview_polyline?: { points?: string };
+            legs?: Array<{
+              distance?: { value?: number };
+              duration?: { value?: number };
+            }>;
+          }>;
+        };
+        const r = gData.routes?.[0];
+        if (gData.status === "OK" && r?.overview_polyline?.points) {
+          const decoded = decodeGooglePolyline(r.overview_polyline.points);
+          if (decoded.length >= 2) {
+            return {
+              start,
+              end,
+              distanceMeters: r.legs?.[0]?.distance?.value ?? null,
+              durationSeconds: r.legs?.[0]?.duration?.value ?? null,
+              polyline: simplifyRoadPolyline(decoded, 4, 1500),
+            };
+          }
+        }
+      }
+    } catch {
+      // Fall through to OSRM road routing
+    }
+  }
+
+  // 2. Full-resolution OSRM road-following geometry
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
+  const timeout = setTimeout(() => controller.abort(), 12000);
   try {
-    const url = `${ROUTING_URL}/route/v1/driving/${start.longitude},${start.latitude};${end.longitude},${end.latitude}?overview=full&geometries=geojson`;
-    const res = await fetch(url, { signal: controller.signal });
-    if (!res.ok) return fallback;
+    const url =
+      `${ROUTING_URL}/route/v1/driving/` +
+      `${start.longitude},${start.latitude};${end.longitude},${end.latitude}` +
+      `?overview=full&geometries=geojson`;
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: { "User-Agent": "RideTogetherMobile/1.0" },
+    });
+    if (!res.ok) throw new Error(`Routing HTTP ${res.status}`);
     const data = (await res.json()) as {
       code?: string;
       routes?: Array<{
@@ -83,11 +125,13 @@ export async function buildRoadRoute(start: RoutePoint, end: RoutePoint): Promis
       }>;
     };
     const first = data.routes?.[0];
-    if (data.code !== "Ok" || !first?.geometry?.coordinates?.length) return fallback;
+    if (data.code !== "Ok" || !first?.geometry?.coordinates?.length) {
+      throw new Error("No drivable road route returned");
+    }
 
     const latLngPairs: Array<[number, number]> = first.geometry.coordinates.map(([lng, lat]) => [
-      Number(lat.toFixed(5)),
-      Number(lng.toFixed(5)),
+      Number(lat.toFixed(6)),
+      Number(lng.toFixed(6)),
     ]);
 
     return {
@@ -95,24 +139,23 @@ export async function buildRoadRoute(start: RoutePoint, end: RoutePoint): Promis
       end,
       distanceMeters: typeof first.distance === "number" ? Math.round(first.distance) : null,
       durationSeconds: typeof first.duration === "number" ? Math.round(first.duration) : null,
-      polyline: downsample(latLngPairs, 90),
+      polyline: simplifyRoadPolyline(latLngPairs, 6, 1500),
     };
-  } catch {
-    return fallback;
   } finally {
     clearTimeout(timeout);
   }
 }
 
+/**
+ * Opens full turn-by-turn voice navigation in Google Maps / Apple Maps.
+ */
 export async function openExternalNavigation(dest: LatLng, label?: string | null): Promise<void> {
   const latLng = `${dest.latitude.toFixed(6)},${dest.longitude.toFixed(6)}`;
-  const encLabel = encodeURIComponent(label || "Destination");
-  const primary =
-    Platform.OS === "android"
-      ? `geo:${latLng}?q=${latLng}(${encLabel})`
-      : `http://maps.apple.com/?daddr=${latLng}&dirflg=d`;
-  const fallback = `https://www.google.com/maps/dir/?api=1&destination=${latLng}&travelmode=driving`;
+  const googleNavAndroid = `google.navigation:q=${latLng}&mode=d`;
+  const appleMaps = `http://maps.apple.com/?daddr=${latLng}&dirflg=d`;
+  const webFallback = `https://www.google.com/maps/dir/?api=1&destination=${latLng}&travelmode=driving`;
 
+  const primary = Platform.OS === "android" ? googleNavAndroid : appleMaps;
   const ok = await Linking.canOpenURL(primary).catch(() => false);
-  await Linking.openURL(ok ? primary : fallback);
+  await Linking.openURL(ok ? primary : webFallback);
 }

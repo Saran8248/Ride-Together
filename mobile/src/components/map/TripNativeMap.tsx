@@ -1,9 +1,10 @@
-import React, { useImperativeHandle, useMemo, useRef } from "react";
-import { StyleSheet, View } from "react-native";
-import MapView, { Marker, Polyline, type Region } from "react-native-maps";
+import React, { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { Platform, StyleSheet, View } from "react-native";
+import MapView, { Marker, Polyline, PROVIDER_GOOGLE, type Region } from "react-native-maps";
 import { Flag, Play } from "lucide-react-native";
 import { useTheme } from "@/theme/ThemeContext";
 import { Avatar } from "@/components/ui/Avatar";
+import { buildRoadRoute } from "@/lib/routing";
 import type { RiderViewModel, TripRoute } from "@/types";
 import type { LatLng } from "@/lib/distance";
 
@@ -38,43 +39,75 @@ export function TripNativeMap({
 }: TripNativeMapProps) {
   const { colors } = useTheme();
   const innerRef = useRef<MapView | null>(null);
+  const [upgradedPolyline, setUpgradedPolyline] = useState<Array<[number, number]> | null>(null);
+
+  // If a trip was saved with only 2 straight-line points, auto-upgrade to full road-hugging geometry
+  useEffect(() => {
+    let cancelled = false;
+    const rawLen = route?.polyline?.length ?? 0;
+    if (route?.start && route?.end && rawLen <= 2) {
+      buildRoadRoute(route.start, route.end)
+        .then((full) => {
+          if (!cancelled && full.polyline.length > 2) {
+            setUpgradedPolyline(full.polyline);
+          }
+        })
+        .catch(() => {
+          // Keep existing points if offline
+        });
+    } else {
+      setUpgradedPolyline(null);
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [route?.start?.latitude, route?.start?.longitude, route?.end?.latitude, route?.end?.longitude, route?.polyline?.length]);
+
+  const activePolyline = upgradedPolyline ?? route?.polyline ?? [];
 
   const polylineCoords = useMemo(
     () =>
-      (route?.polyline ?? []).map(([latitude, longitude]) => ({
+      activePolyline.map(([latitude, longitude]) => ({
         latitude,
         longitude,
       })),
-    [route?.polyline]
+    [activePolyline]
   );
 
-  const pinnedRiders = useMemo(
-    () => riders.filter((r) => r.location !== null),
-    [riders]
-  );
+  const pinnedRiders = useMemo(() => riders.filter((r) => r.location !== null), [riders]);
 
   const initialRegion = useMemo<Region>(() => {
+    if (route?.start && route?.end) {
+      const midLat = (route.start.latitude + route.end.latitude) / 2;
+      const midLng = (route.start.longitude + route.end.longitude) / 2;
+      const latDelta = Math.max(0.04, Math.abs(route.start.latitude - route.end.latitude) * 1.55);
+      const lngDelta = Math.max(0.04, Math.abs(route.start.longitude - route.end.longitude) * 1.55);
+      return { latitude: midLat, longitude: midLng, latitudeDelta: latDelta, longitudeDelta: lngDelta };
+    }
     const firstRider = pinnedRiders[0]?.location;
     if (firstRider) {
       return {
         latitude: firstRider.latitude,
         longitude: firstRider.longitude,
+        latitudeDelta: 0.06,
+        longitudeDelta: 0.06,
+      };
+    }
+    if (route?.start) {
+      return {
+        latitude: route.start.latitude,
+        longitude: route.start.longitude,
         latitudeDelta: 0.08,
         longitudeDelta: 0.08,
       };
     }
-    if (route?.start && route?.end) {
-      const midLat = (route.start.latitude + route.end.latitude) / 2;
-      const midLng = (route.start.longitude + route.end.longitude) / 2;
-      const latDelta = Math.max(0.05, Math.abs(route.start.latitude - route.end.latitude) * 1.6);
-      const lngDelta = Math.max(0.05, Math.abs(route.start.longitude - route.end.longitude) * 1.6);
-      return { latitude: midLat, longitude: midLng, latitudeDelta: latDelta, longitudeDelta: lngDelta };
-    }
-    if (route?.start) {
-      return { latitude: route.start.latitude, longitude: route.start.longitude, latitudeDelta: 0.1, longitudeDelta: 0.1 };
-    }
     if (route?.end) {
-      return { latitude: route.end.latitude, longitude: route.end.longitude, latitudeDelta: 0.1, longitudeDelta: 0.1 };
+      return {
+        latitude: route.end.latitude,
+        longitude: route.end.longitude,
+        latitudeDelta: 0.08,
+        longitudeDelta: 0.08,
+      };
     }
     return DEFAULT_REGION;
   }, []);
@@ -101,8 +134,8 @@ export function TripNativeMap({
         {
           latitude: coords.latitude,
           longitude: coords.longitude,
-          latitudeDelta: 0.025,
-          longitudeDelta: 0.025,
+          latitudeDelta: 0.015,
+          longitudeDelta: 0.015,
         },
         450
       );
@@ -113,12 +146,16 @@ export function TripNativeMap({
     <MapView
       ref={innerRef}
       style={StyleSheet.absoluteFill}
+      provider={Platform.OS === "android" ? PROVIDER_GOOGLE : undefined}
+      mapType="standard"
       initialRegion={initialRegion}
       scrollEnabled={interactive}
       zoomEnabled={interactive}
       rotateEnabled={interactive}
       pitchEnabled={false}
       showsCompass={interactive}
+      showsTraffic={false}
+      showsBuildings={false}
       showsMyLocationButton={false}
       mapPadding={{ top: 0, right: 0, bottom: bottomInset, left: 0 }}
     >
@@ -127,16 +164,18 @@ export function TripNativeMap({
           <Polyline
             coordinates={polylineCoords}
             strokeColor={colors.routeCasing}
-            strokeWidth={7}
+            strokeWidth={7.5}
             lineCap="round"
             lineJoin="round"
+            geodesic={false}
           />
           <Polyline
             coordinates={polylineCoords}
             strokeColor={colors.routeLine}
-            strokeWidth={4}
+            strokeWidth={4.5}
             lineCap="round"
             lineJoin="round"
+            geodesic={false}
           />
         </>
       ) : null}

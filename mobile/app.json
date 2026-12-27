@@ -21,7 +21,7 @@
       }
     },
     "android": {
-      "package": "com.ridetogether.app",
+      "package": "com.saran987.ridetogether",
       "adaptiveIcon": {
         "backgroundColor": "#1F6344"
       },
@@ -68,6 +68,9 @@
     "extra": {
       "router": {
         "origin": false
+      },
+      "eas": {
+        "projectId": "70714cb9-3409-48f1-b26d-f61b3f9cd2b3"
       }
     }
   }

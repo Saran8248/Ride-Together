@@ -70,8 +70,13 @@ export default function MyTripsScreen() {
                   : featured.endName || featured.startName || "Open trip detail to set route"}
               </Text>
               <Text style={[styles.heroMeta, { color: colors.textMuted }]}>
-                {featured.role === "organiser" ? "Organiser" : "Member"} · Joined{" "}
-                {formatRelativeAge(featured.joinedAt)}
+                {[
+                  featured.role === "organiser" ? "Organiser" : "Member",
+                  featured.joinCode ? `Code ${featured.joinCode}` : null,
+                  `Joined ${formatRelativeAge(featured.joinedAt)}`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               </Text>
 
               <Button

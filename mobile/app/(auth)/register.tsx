@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useAuth } from "@/features/auth/AuthContext";
+import { isLiveFirebaseConfigured } from "@/lib/firebase";
 import { useTheme } from "@/theme/ThemeContext";
 import { Button } from "@/components/ui/Button";
 import { TOUCH_TARGET, radii, spacing } from "@/theme/tokens";
@@ -63,6 +64,14 @@ export default function RegisterScreen() {
           <Text style={[styles.sub, { color: colors.textSecondary }]}>
             Your name is visible only inside private trip rooms you join.
           </Text>
+
+          {!isLiveFirebaseConfigured() ? (
+            <View style={{ backgroundColor: colors.staleBg, borderRadius: radii.md, padding: spacing.md }}>
+              <Text style={{ color: colors.staleText, fontSize: 12.5, lineHeight: 18, fontWeight: "600" }}>
+                Firebase is not configured yet. Create mobile/.env with your Firebase Web App keys (or enable the local emulator), then restart Expo.
+              </Text>
+            </View>
+          ) : null}
 
           <View style={styles.field}>
             <Text style={[styles.label, { color: colors.textSecondary }]}>Display Name</Text>

@@ -159,7 +159,12 @@ export default function LiveMapScreen() {
               {trip?.name || activeTripSummary.name}
             </Text>
             <Text style={[styles.tripPillMeta, { color: colors.textSecondary }]} numberOfLines={1}>
-              {riders.length} rider{riders.length === 1 ? "" : "s"} · Tap for details
+              {[
+                trip?.joinCode || activeTripSummary.joinCode || null,
+                `${riders.length} rider${riders.length === 1 ? "" : "s"}`,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </Text>
           </View>
         </Pressable>

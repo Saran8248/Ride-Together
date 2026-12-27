@@ -40,6 +40,7 @@ export interface Trip {
   tripId: string;
   name: string;
   createdBy: string;
+  joinCode?: string | null;
   status: TripStatus;
   rideStatus: RideStatus;
   rideStartedAt: number | null;
@@ -58,6 +59,7 @@ export interface UserTripSummary {
   tripId: string;
   name: string;
   role: MemberRole;
+  joinCode?: string | null;
   status: TripStatus;
   rideStatus?: RideStatus;
   startName?: string | null;

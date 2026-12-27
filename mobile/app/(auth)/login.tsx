@@ -12,6 +12,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Compass } from "lucide-react-native";
 import { useAuth } from "@/features/auth/AuthContext";
+import { isLiveFirebaseConfigured } from "@/lib/firebase";
 import { useTheme } from "@/theme/ThemeContext";
 import { Button } from "@/components/ui/Button";
 import { TOUCH_TARGET, radii, spacing } from "@/theme/tokens";
@@ -61,6 +62,13 @@ export default function LoginScreen() {
           </View>
 
           <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            {!isLiveFirebaseConfigured() ? (
+              <View style={{ backgroundColor: colors.staleBg, borderRadius: radii.md, padding: spacing.md }}>
+                <Text style={{ color: colors.staleText, fontSize: 12.5, lineHeight: 18, fontWeight: "600" }}>
+                  Firebase is not configured yet. Create mobile/.env with your Firebase Web App keys (or enable the local emulator), then restart Expo.
+                </Text>
+              </View>
+            ) : null}
             <View style={styles.field}>
               <Text style={[styles.label, { color: colors.textSecondary }]}>Email</Text>
               <TextInput

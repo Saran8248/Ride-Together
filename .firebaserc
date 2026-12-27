@@ -1,5 +1,6 @@
 {
   "projects": {
-    "default": "ridetogether-demo"
+    "default": "ridetogether-demo",
+    "prod": "ridetogether-e99ec"
   }
 }

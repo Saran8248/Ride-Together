@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -11,14 +11,20 @@ import {
 } from "react-native";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import * as Clipboard from "expo-clipboard";
-import { Copy, LogOut, Map as MapIcon, MapPin, Play, Share2, Square, Pause } from "lucide-react-native";
+import { Copy, LogOut, Map as MapIcon, MapPin, Navigation, Play, Share2, Square, Pause } from "lucide-react-native";
 import { useAuth } from "@/features/auth/AuthContext";
 import { useTheme } from "@/theme/ThemeContext";
 import { useTripRoom } from "@/features/trips/useTripRoom";
 import { rememberSelectedTrip } from "@/features/trips/useUserTrips";
 import { stopTripSharing } from "@/features/location/locationService";
-import { callEndTrip, callLeaveTrip, callUpdateRideStatus } from "@/lib/trips";
-import { formatRoadDistance } from "@/lib/distance";
+import {
+  callEndTrip,
+  callLeaveTrip,
+  callUpdateRideStatus,
+  getCachedTripJoinCode,
+} from "@/lib/trips";
+import { formatJoinCode, formatRoadDistance } from "@/lib/distance";
+import { openExternalNavigation } from "@/lib/routing";
 import { TripNativeMap } from "@/components/map/TripNativeMap";
 import { RiderRow } from "@/components/ui/RiderRow";
 import { Button } from "@/components/ui/Button";
@@ -31,20 +37,32 @@ export default function TripDetailScreen() {
   const { colors } = useTheme();
   const { trip, riders, sharingLiveCount, isOrganiser, loading, error } = useTripRoom(tripId);
 
+  const [cachedCode, setCachedCode] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    if (tripId) {
+      void getCachedTripJoinCode(tripId).then(setCachedCode);
+    }
+  }, [tripId]);
+
+  const activeJoinCode =
+    (code ? formatJoinCode(code) : null) ||
+    (trip?.joinCode ? formatJoinCode(trip.joinCode) : null) ||
+    cachedCode;
+
   const handleCopy = async () => {
-    if (!code) return;
-    await Clipboard.setStringAsync(code);
+    if (!activeJoinCode) return;
+    await Clipboard.setStringAsync(activeJoinCode);
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
   };
 
   const handleShare = async () => {
     if (!trip) return;
-    const message = code
-      ? `Join my RideTogether trip "${trip.name}" with code: ${code}`
+    const message = activeJoinCode
+      ? `Join my RideTogether trip "${trip.name}" with code: ${activeJoinCode}`
       : `Let's ride together on RideTogether: "${trip.name}"`;
     await Share.share({ message });
   };
@@ -171,15 +189,15 @@ export default function TripDetailScreen() {
           </View>
         </View>
 
-        {/* Joining Code card (matches mockup!) */}
-        {code ? (
+        {/* Joining Code card — ALWAYS visible for organiser & joined members (matches mockup!) */}
+        {activeJoinCode ? (
           <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <Text style={[styles.codeLabel, { color: colors.textSecondary }]}>Joining code</Text>
             <View style={styles.codeRow}>
-              <Text style={[styles.codeValue, { color: colors.text }]}>{code}</Text>
+              <Text style={[styles.codeValue, { color: colors.text }]}>{activeJoinCode}</Text>
               <View style={styles.codeBtns}>
                 <Button
-                  title={copied ? "Copied" : "Copy"}
+                  title={copied ? "Copied" : "Copy Code"}
                   variant="outline"
                   compact
                   icon={<Copy size={14} color={colors.text} />}
@@ -199,10 +217,10 @@ export default function TripDetailScreen() {
           </View>
         ) : (
           <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Text style={[styles.codeLabel, { color: colors.textSecondary }]}>Invite privacy</Text>
+            <Text style={[styles.codeLabel, { color: colors.textSecondary }]}>Joining code</Text>
             <Text style={[styles.codeNote, { color: colors.textSecondary }]}>
-              For security, RideTogether stores only the SHA-256 hash of the joining code on the
-              server. Save or share your code when creating a trip.
+              This trip was created before code saving was enabled. Create a new trip to keep its
+              joining code visible here at all times.
             </Text>
           </View>
         )}
@@ -266,18 +284,35 @@ export default function TripDetailScreen() {
         />
       </ScrollView>
 
-      {/* Bottom sticky CTA (exact mockup match!) */}
+      {/* Bottom sticky CTA (exact mockup match + Google Maps turn-by-turn!) */}
       <View
         style={[
           styles.stickyFooter,
-          { backgroundColor: colors.surface, borderTopColor: colors.border },
+          { backgroundColor: colors.surface, borderTopColor: colors.border, gap: spacing.xs },
         ]}
       >
-        <Button
-          title="View on Live Map"
-          icon={<MapIcon size={17} color="#FFFFFF" />}
-          onPress={() => void handleOpenMap()}
-        />
+        <View style={{ flexDirection: "row", gap: spacing.sm }}>
+          <Button
+            title="Live Map"
+            icon={<MapIcon size={17} color="#FFFFFF" />}
+            onPress={() => void handleOpenMap()}
+            style={{ flex: 1 }}
+          />
+          {trip.route?.end ? (
+            <Button
+              title="Navigate"
+              variant="outline"
+              icon={<Navigation size={16} color={colors.primary} />}
+              onPress={() =>
+                void openExternalNavigation(
+                  { latitude: trip.route!.end!.latitude, longitude: trip.route!.end!.longitude },
+                  trip.route!.end!.name
+                )
+              }
+              style={{ flex: 1 }}
+            />
+          ) : null}
+        </View>
       </View>
     </View>
   );
