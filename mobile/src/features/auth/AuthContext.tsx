@@ -16,6 +16,7 @@ interface AuthContextValue {
   user: User | null;
   profile: UserProfile | null;
   loading: boolean;
+  initError: string | null;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (input: {
     email: string;
@@ -34,6 +35,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [initError, setInitError] = useState<string | null>(null);
 
   const loadProfile = useCallback(async (fbUser: User) => {
     try {
@@ -65,16 +67,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const { auth } = getFirebaseMobile();
-    return onAuthStateChanged(auth, (fbUser) => {
-      setUser(fbUser);
-      if (fbUser) {
-        void loadProfile(fbUser).finally(() => setLoading(false));
-      } else {
-        setProfile(null);
-        setLoading(false);
-      }
-    });
+    try {
+      const { auth } = getFirebaseMobile();
+      return onAuthStateChanged(auth, (fbUser) => {
+        setUser(fbUser);
+        if (fbUser) {
+          void loadProfile(fbUser).finally(() => setLoading(false));
+        } else {
+          setProfile(null);
+          setLoading(false);
+        }
+      });
+    } catch (err) {
+      setInitError(err instanceof Error ? err.message : "Failed to initialize Firebase.");
+      setLoading(false);
+      return undefined;
+    }
   }, [loadProfile]);
 
   const signIn = useCallback(async (email: string, password: string) => {
@@ -149,7 +157,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, profile, loading, signIn, signUp, signOut, updateUserProfile, deleteAccount }}
+      value={{
+        user,
+        profile,
+        loading,
+        initError,
+        signIn,
+        signUp,
+        signOut,
+        updateUserProfile,
+        deleteAccount,
+      }}
     >
       {children}
     </AuthContext.Provider>

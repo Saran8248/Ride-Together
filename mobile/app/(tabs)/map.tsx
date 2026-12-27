@@ -9,7 +9,15 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { ArrowRight, Crosshair, Maximize2, Navigation, Pause, Radio } from "lucide-react-native";
+import {
+  ArrowRight,
+  Crosshair,
+  Layers,
+  Maximize2,
+  Navigation,
+  Pause,
+  Radio,
+} from "lucide-react-native";
 import { useAuth } from "@/features/auth/AuthContext";
 import { useTheme } from "@/theme/ThemeContext";
 import { useUserTrips, getRememberedTripId, rememberSelectedTrip } from "@/features/trips/useUserTrips";
@@ -20,7 +28,11 @@ import {
   stopTripSharing,
 } from "@/features/location/locationService";
 import { LocationDisclosureModal } from "@/features/location/LocationDisclosureModal";
-import { TripNativeMap, type TripNativeMapHandle } from "@/components/map/TripNativeMap";
+import {
+  TripNativeMap,
+  type MapLayerMode,
+  type TripNativeMapHandle,
+} from "@/components/map/TripNativeMap";
 import { RiderRow } from "@/components/ui/RiderRow";
 import { Button } from "@/components/ui/Button";
 import { formatRoadDistance } from "@/lib/distance";
@@ -39,6 +51,7 @@ export default function LiveMapScreen() {
   const [selectedTripId, setSelectedTripId] = useState<string | null>(paramTripId ?? null);
   const [disclosureOpen, setDisclosureOpen] = useState(false);
   const [toggling, setToggling] = useState(false);
+  const [layerMode, setLayerMode] = useState<MapLayerMode>("street");
 
   useEffect(() => {
     if (paramTripId) {
@@ -132,7 +145,8 @@ export default function LiveMapScreen() {
         mapRef={mapRef}
         route={trip?.route ?? null}
         riders={riders}
-        bottomInset={275}
+        bottomInset={240}
+        layerMode={layerMode}
         onSelectRider={(uid) => {
           const found = riders.find((r) => r.member.uid === uid && r.location);
           if (found?.location) {
@@ -203,6 +217,19 @@ export default function LiveMapScreen() {
           accessibilityLabel="Fit all riders"
         >
           <Maximize2 size={19} color={colors.text} />
+        </Pressable>
+        <Pressable
+          onPress={() => setLayerMode((m) => (m === "street" ? "satellite" : "street"))}
+          style={[
+            styles.ctrlBtn,
+            {
+              backgroundColor: layerMode === "satellite" ? colors.primarySoft : colors.surface,
+              borderColor: layerMode === "satellite" ? colors.primary : colors.border,
+            },
+          ]}
+          accessibilityLabel="Toggle street or satellite map"
+        >
+          <Layers size={19} color={layerMode === "satellite" ? colors.primary : colors.text} />
         </Pressable>
         {trip?.route?.end ? (
           <Pressable
@@ -357,13 +384,13 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    maxHeight: "42%",
+    maxHeight: "48%",
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     borderTopWidth: 1,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
-    paddingBottom: spacing.md,
+    paddingBottom: spacing.lg,
     shadowColor: "#000",
     shadowOpacity: 0.08,
     shadowRadius: 12,

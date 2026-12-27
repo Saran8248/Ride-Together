@@ -1,8 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as TaskManager from "expo-task-manager";
 import type * as Location from "expo-location";
-import { getFirebaseMobile } from "@/lib/firebase";
-import { publishMyLocation } from "@/lib/trips";
 import { validateGpsSample } from "@/lib/distance";
 
 export const BACKGROUND_LOCATION_TASK = "ridetogether-firebase-bg-location";
@@ -36,6 +34,10 @@ export async function setActiveBgState(state: ActiveBgState | null): Promise<voi
 export async function processLocationBatch(locations: Location.LocationObject[]): Promise<void> {
   const state = await getActiveBgState();
   if (!state) return;
+
+  // Lazy imports keep cold APK startup free of Firebase initialization side-effects
+  const { getFirebaseMobile } = await import("@/lib/firebase");
+  const { publishMyLocation } = await import("@/lib/trips");
 
   const { auth } = getFirebaseMobile();
   const uid = auth.currentUser?.uid || state.uid;
@@ -109,20 +111,24 @@ export async function processLocationBatch(locations: Location.LocationObject[])
 
 /**
  * Module-scope registration required by expo-task-manager.
- * Imported first in app/_layout.tsx before UI mounts.
+ * Wrapped in try/catch so a platform mismatch never crashes app startup on launch.
  */
-if (!TaskManager.isTaskDefined(BACKGROUND_LOCATION_TASK)) {
-  TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
-    if (error) {
-      const current = await getActiveBgState();
-      if (current) {
-        await setActiveBgState({ ...current, lastError: error.message });
+try {
+  if (!TaskManager.isTaskDefined(BACKGROUND_LOCATION_TASK)) {
+    TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
+      if (error) {
+        const current = await getActiveBgState();
+        if (current) {
+          await setActiveBgState({ ...current, lastError: error.message });
+        }
+        return;
       }
-      return;
-    }
-    const payload = data as { locations?: Location.LocationObject[] } | undefined;
-    if (payload?.locations?.length) {
-      await processLocationBatch(payload.locations);
-    }
-  });
+      const payload = data as { locations?: Location.LocationObject[] } | undefined;
+      if (payload?.locations?.length) {
+        await processLocationBatch(payload.locations);
+      }
+    });
+  }
+} catch {
+  // TaskManager unavailable on this runtime; foreground tracking still works.
 }

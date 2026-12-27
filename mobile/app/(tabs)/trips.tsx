@@ -12,6 +12,8 @@ import { useRouter } from "expo-router";
 import { Compass, Map as MapIcon, Plus, Ticket } from "lucide-react-native";
 import { useTheme } from "@/theme/ThemeContext";
 import { useUserTrips, rememberSelectedTrip } from "@/features/trips/useUserTrips";
+import { useTripRoom } from "@/features/trips/useTripRoom";
+import { TripNativeMap } from "@/components/map/TripNativeMap";
 import { Button } from "@/components/ui/Button";
 import { formatRelativeAge } from "@/lib/distance";
 import { radii, spacing } from "@/theme/tokens";
@@ -23,6 +25,7 @@ export default function MyTripsScreen() {
 
   const activeTrips = trips.filter((t) => t.status === "active");
   const featured = activeTrips[0] ?? null;
+  const { trip: featuredTrip, riders: featuredRiders } = useTripRoom(featured?.tripId ?? null);
   const otherActive = activeTrips.slice(1);
   const pastTrips = trips.filter((t) => t.status === "ended");
 
@@ -48,14 +51,18 @@ export default function MyTripsScreen() {
           </View>
         ) : null}
 
-        {/* Featured Active trip card (matches mockup!) */}
+        {/* Featured Active trip card with live small map preview at top! */}
         {featured ? (
           <View style={[styles.heroCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <Pressable
-              onPress={() => router.push(`/trip/${featured.tripId}`)}
-              style={[styles.heroBanner, { backgroundColor: colors.primary }]}
+              onPress={() => void openOnMap(featured.tripId)}
+              style={[styles.heroBanner, { backgroundColor: colors.surfaceMuted }]}
             >
-              <Compass size={48} color="rgba(255,255,255,0.22)" />
+              <TripNativeMap
+                route={featuredTrip?.route ?? null}
+                riders={featuredRiders}
+                interactive={false}
+              />
               <View style={[styles.activeBadge, { backgroundColor: "#14532D" }]}>
                 <View style={styles.activeDot} />
                 <Text style={styles.activeBadgeText}>Active</Text>

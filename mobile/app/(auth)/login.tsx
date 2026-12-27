@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import {
+  Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -10,7 +11,6 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import { Compass } from "lucide-react-native";
 import { useAuth } from "@/features/auth/AuthContext";
 import { isLiveFirebaseConfigured } from "@/lib/firebase";
 import { useTheme } from "@/theme/ThemeContext";
@@ -52,9 +52,11 @@ export default function LoginScreen() {
       >
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
           <View style={styles.hero}>
-            <View style={[styles.logo, { backgroundColor: colors.primary }]}>
-              <Compass size={32} color="#FFFFFF" />
-            </View>
+            <Image
+              source={require("../../assets/icon.png")}
+              style={styles.logo}
+              resizeMode="cover"
+            />
             <Text style={[styles.brand, { color: colors.text }]}>RideTogether</Text>
             <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
               Know where your riding group is, without repeated phone calls.

@@ -4,13 +4,10 @@
     "slug": "ridetogether",
     "version": "1.0.0",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "scheme": "ridetogether",
     "userInterfaceStyle": "automatic",
     "backgroundColor": "#F4F5F3",
-    "splash": {
-      "backgroundColor": "#1F6344",
-      "resizeMode": "contain"
-    },
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.ridetogether.app",
@@ -23,6 +20,7 @@
     "android": {
       "package": "com.saran987.ridetogether",
       "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#1F6344"
       },
       "permissions": [
@@ -59,6 +57,16 @@
           "locationAlwaysAndWhenInUsePermission": "RideTogether shares your location during an active trip when you explicitly opt in, including when your screen is locked.",
           "isAndroidBackgroundLocationEnabled": true,
           "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": false,
+            "enableShrinkResourcesInReleaseBuilds": false,
+            "extraProguardRules": "-keep class expo.modules.** { *; }\n-keep class com.reactnativecommunity.** { *; }\n-keep class com.rnmaps.** { *; }\n-keep class com.horcrux.svg.** { *; }"
+          }
         }
       ]
     ],

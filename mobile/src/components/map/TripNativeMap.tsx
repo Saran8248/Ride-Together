@@ -1,12 +1,16 @@
 import React, { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
+import Constants from "expo-constants";
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE, type Region } from "react-native-maps";
 import { Flag, Play } from "lucide-react-native";
 import { useTheme } from "@/theme/ThemeContext";
 import { Avatar } from "@/components/ui/Avatar";
 import { buildRoadRoute } from "@/lib/routing";
+import { LeafletMapWebView, type MapLayerMode } from "./LeafletMapWebView";
 import type { RiderViewModel, TripRoute } from "@/types";
 import type { LatLng } from "@/lib/distance";
+
+export type { MapLayerMode };
 
 export interface TripNativeMapHandle {
   fitAll: () => void;
@@ -18,6 +22,7 @@ interface TripNativeMapProps {
   riders?: RiderViewModel[];
   interactive?: boolean;
   bottomInset?: number;
+  layerMode?: MapLayerMode;
   onSelectRider?: (uid: string) => void;
   mapRef?: React.Ref<TripNativeMapHandle>;
 }
@@ -29,11 +34,18 @@ const DEFAULT_REGION: Region = {
   longitudeDelta: 0.18,
 };
 
+/**
+ * Unified RideTogether map component:
+ * - Uses native Google Maps / Apple Maps when a native key is configured (or on iOS).
+ * - Automatically uses crisp free Leaflet street/satellite tiles via WebView on Android
+ *   APKs without a Google Maps API key — zero billing needed and zero crashes!
+ */
 export function TripNativeMap({
   route,
   riders = [],
   interactive = true,
   bottomInset = 0,
+  layerMode = "street",
   onSelectRider,
   mapRef,
 }: TripNativeMapProps) {
@@ -41,7 +53,7 @@ export function TripNativeMap({
   const innerRef = useRef<MapView | null>(null);
   const [upgradedPolyline, setUpgradedPolyline] = useState<Array<[number, number]> | null>(null);
 
-  // If a trip was saved with only 2 straight-line points, auto-upgrade to full road-hugging geometry
+  // Auto-upgrade any trip saved with only 2 straight-line points to full road-hugging geometry
   useEffect(() => {
     let cancelled = false;
     const rawLen = route?.polyline?.length ?? 0;
@@ -61,9 +73,23 @@ export function TripNativeMap({
     return () => {
       cancelled = true;
     };
-  }, [route?.start?.latitude, route?.start?.longitude, route?.end?.latitude, route?.end?.longitude, route?.polyline?.length]);
+  }, [
+    route?.start?.latitude,
+    route?.start?.longitude,
+    route?.end?.latitude,
+    route?.end?.longitude,
+    route?.polyline?.length,
+  ]);
 
   const activePolyline = upgradedPolyline ?? route?.polyline ?? [];
+
+  const hasAndroidGoogleMapsKey = Boolean(
+    Constants.expoConfig?.android?.config?.googleMaps?.apiKey
+  );
+  const useLeafletFallback =
+    Platform.OS === "android" &&
+    Constants.appOwnership !== "expo" &&
+    !hasAndroidGoogleMapsKey;
 
   const polylineCoords = useMemo(
     () =>
@@ -82,7 +108,12 @@ export function TripNativeMap({
       const midLng = (route.start.longitude + route.end.longitude) / 2;
       const latDelta = Math.max(0.04, Math.abs(route.start.latitude - route.end.latitude) * 1.55);
       const lngDelta = Math.max(0.04, Math.abs(route.start.longitude - route.end.longitude) * 1.55);
-      return { latitude: midLat, longitude: midLng, latitudeDelta: latDelta, longitudeDelta: lngDelta };
+      return {
+        latitude: midLat,
+        longitude: midLng,
+        latitudeDelta: latDelta,
+        longitudeDelta: lngDelta,
+      };
     }
     const firstRider = pinnedRiders[0]?.location;
     if (firstRider) {
@@ -127,27 +158,47 @@ export function TripNativeMap({
     });
   };
 
-  useImperativeHandle(mapRef, () => ({
-    fitAll,
-    centerOn: (coords: LatLng) => {
-      innerRef.current?.animateToRegion(
-        {
-          latitude: coords.latitude,
-          longitude: coords.longitude,
-          latitudeDelta: 0.015,
-          longitudeDelta: 0.015,
-        },
-        450
-      );
-    },
-  }));
+  useImperativeHandle(
+    mapRef,
+    () => ({
+      fitAll,
+      centerOn: (coords: LatLng) => {
+        innerRef.current?.animateToRegion(
+          {
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+            latitudeDelta: 0.015,
+            longitudeDelta: 0.015,
+          },
+          450
+        );
+      },
+    }),
+    [pinnedRiders, route, bottomInset]
+  );
+
+  // Free crisp street/satellite Leaflet map for Android standalone APKs without Google Maps API key
+  if (useLeafletFallback) {
+    return (
+      <LeafletMapWebView
+        route={route}
+        polyline={activePolyline}
+        riders={riders}
+        interactive={interactive}
+        bottomInset={bottomInset}
+        layerMode={layerMode}
+        onSelectRider={onSelectRider}
+        mapRef={mapRef}
+      />
+    );
+  }
 
   return (
     <MapView
       ref={innerRef}
       style={StyleSheet.absoluteFill}
-      provider={Platform.OS === "android" ? PROVIDER_GOOGLE : undefined}
-      mapType="standard"
+      provider={Platform.OS === "android" && hasAndroidGoogleMapsKey ? PROVIDER_GOOGLE : undefined}
+      mapType={layerMode === "satellite" ? "hybrid" : "standard"}
       initialRegion={initialRegion}
       scrollEnabled={interactive}
       zoomEnabled={interactive}
@@ -186,7 +237,12 @@ export function TripNativeMap({
           title={route.start.name}
           anchor={{ x: 0.5, y: 0.5 }}
         >
-          <View style={[styles.endpoint, { backgroundColor: colors.primary, borderColor: colors.white }]}>
+          <View
+            style={[
+              markerStyles.endpoint,
+              { backgroundColor: colors.primary, borderColor: colors.white },
+            ]}
+          >
             <Play size={11} color="#FFFFFF" fill="#FFFFFF" />
           </View>
         </Marker>
@@ -198,7 +254,12 @@ export function TripNativeMap({
           title={route.end.name}
           anchor={{ x: 0.5, y: 0.5 }}
         >
-          <View style={[styles.endpoint, { backgroundColor: colors.danger, borderColor: colors.white }]}>
+          <View
+            style={[
+              markerStyles.endpoint,
+              { backgroundColor: colors.danger, borderColor: colors.white },
+            ]}
+          >
             <Flag size={12} color="#FFFFFF" />
           </View>
         </Marker>
@@ -230,7 +291,7 @@ export function TripNativeMap({
   );
 }
 
-const styles = StyleSheet.create({
+const markerStyles = StyleSheet.create({
   endpoint: {
     width: 28,
     height: 28,
